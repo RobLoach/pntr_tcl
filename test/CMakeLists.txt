@@ -16,6 +16,10 @@ add_test(NAME pntr_tcl_test COMMAND pntr_tcl_test WORKING_DIRECTORY ${CMAKE_CURR
 
 # The command line tool, from a file, and from stdin.
 if (PNTR_TCL_BUILD_CLI)
+    # The README's example still draws the image it shows.
+    file(COPY ${PROJECT_SOURCE_DIR}/examples/face.png DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/resources)
+    add_test(NAME pntr_tcl_face COMMAND pntr_tcl_cli --size=200x200 ${PROJECT_SOURCE_DIR}/examples/face.tcl resources/face_check.tcl WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+
     add_test(NAME pntr_tcl_cli COMMAND pntr_tcl_cli --size=20x10 resources/script_cli.tcl WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     if (UNIX)
         add_test(NAME pntr_tcl_cli_stdin COMMAND sh -c "printf 'clear red\\nputs [size]\\nassert pixel 0 0 white\\n' | $<TARGET_FILE:pntr_tcl_cli>")
