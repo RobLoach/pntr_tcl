@@ -3,7 +3,7 @@
 Draw on, check and save [pntr](https://github.com/robloach/pntr) images with [Tcl](https://www.tcl-lang.org/) scripts, through [MicroTCL](https://github.com/RobLoach/MicroTCL). It's useful for tests with reference images, and for generating images without writing C.
 
 ```tcl
-# face.tcl
+# face.tcl: pntr_tcl --size=200x200 face.tcl
 clear #87ceeb
 fillcircle 100 105 70 #ffd93b
 foreach x {75 125} {
@@ -12,9 +12,10 @@ foreach x {75 125} {
 arc 100 105 38 25 155 black 3
 text 76 12 black "Hello!"
 assert pixel 100 105 #ffd93b
-assert image expected.png 2 diff.png
 screenshot face.png
 ```
+
+![face.png](examples/face.png)
 
 ## Usage
 
