@@ -60,6 +60,7 @@ static TCL_Result test_width(TCL* tcl, int argc, const char* argv[], void* userd
 
 MODULE(pntr_tcl, {
     IT("pntr_load_tcl(), pntr_unload_tcl()", {
+        EQUALS(pntr_load_tcl(NULL), NULL);
         pntr_tcl* tcl = test_tcl();
         NEQUALS(tcl, NULL);
         NEQUALS(tcl->tcl, NULL);
@@ -113,8 +114,10 @@ MODULE(pntr_tcl, {
         GREATER(blended.rgba.g, 0x20);
         LESSER(blended.rgba.g, 0xff);
 
-        // Huge values are clamped, rather than overflowing.
-        EQUALS(pntr_tcl_eval(tcl, "arc 0 0 1e30 0 90 purple; arc 1000000000 -1000000000 100 0 360 purple 3"), true);
+        // The largest values draw without overflowing, and larger ones are errors.
+        EQUALS(pntr_tcl_eval(tcl, "arc 0 0 1000000 0 90 purple; arc 1000000 -1000000 100 0 360 purple 3"), true);
+        EQUALS(pntr_tcl_eval(tcl, "arc 0 0 1e30 0 90 purple"), false);
+        EQUALS(pntr_tcl_eval(tcl, "arc 1000000000 -1000000000 100 0 360 purple 3"), false);
         test_unload(tcl);
     });
 
@@ -144,6 +147,16 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "polygon blue 0 0 1 1"), false);
         STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"polygon color ?thickness? x1 y1 x2 y2 x3 y3 ...\"");
         EQUALS(pntr_tcl_eval(tcl, "fillpolygon red 0 0 1 1 2 2 3"), false);
+        test_unload(tcl);
+    });
+
+    IT("textsize", {
+        pntr_tcl* tcl = test_tcl();
+        EQUALS(pntr_tcl_eval(tcl, "textsize Hi"), true);
+        STREQUALS(pntr_tcl_error(tcl), "16 8");
+        EQUALS(pntr_tcl_eval(tcl, "textsize {}"), true);
+        STREQUALS(pntr_tcl_error(tcl), "0 0");
+        EQUALS(pntr_tcl_eval(tcl, "textsize"), false);
         test_unload(tcl);
     });
 
@@ -302,6 +315,35 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_get_int(tcl->tcl, "-12", &value), TCL_OK);
         EQUALS(value, -12);
         EQUALS(pntr_tcl_get_int(tcl->tcl, "5000000000", &value), TCL_ERROR);
+        EQUALS(pntr_tcl_get_int(tcl->tcl, "1000000", &value), TCL_OK);
+        EQUALS(pntr_tcl_get_int(tcl->tcl, "1000001", &value), TCL_ERROR);
+        STREQUALS(TCL_GetResult(tcl->tcl), "expected a number from -1000000 to 1000000 but got \"1000001\"");
+
+        // Short hex, and pntr's other names.
+        EQUALS(pntr_tcl_get_color(tcl->tcl, "#f00", &color), TCL_OK);
+        EQUALS(color.value, pntr_new_color(255, 0, 0, 255).value);
+        EQUALS(pntr_tcl_get_color(tcl->tcl, "#0f08", &color), TCL_OK);
+        EQUALS(color.value, pntr_new_color(0, 255, 0, 136).value);
+        EQUALS(pntr_tcl_get_color(tcl->tcl, "darkpurple", &color), TCL_OK);
+        EQUALS(color.value, PNTR_DARKPURPLE.value);
+        EQUALS(pntr_tcl_get_color(tcl->tcl, "#f0", &color), TCL_ERROR);
+        EQUALS(pntr_tcl_get_color(tcl->tcl, "#ggg", &color), TCL_ERROR);
+        test_unload(tcl);
+    });
+
+    IT("limits, so drawing stays fast", {
+        pntr_tcl* tcl = test_tcl();
+        EQUALS(pntr_tcl_eval(tcl, "line 0 0 5 5 red 65"), false);
+        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64");
+        EQUALS(pntr_tcl_eval(tcl, "polyline red 0 0 0 5 5"), false);
+        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64");
+        EQUALS(pntr_tcl_eval(tcl, "ellipse 5 5 30001 5 red"), false);
+        STREQUALS(pntr_tcl_error(tcl), "an ellipse's radii must be from 0 to 30000");
+        EQUALS(pntr_tcl_eval(tcl, "roundrect 0 0 10 10 30001 red"), false);
+        STREQUALS(pntr_tcl_error(tcl), "radius must be from 0 to 30000");
+        EQUALS(pntr_tcl_eval(tcl, "arc 5 5 -1 0 90 red"), false);
+        STREQUALS(pntr_tcl_error(tcl), "radius must be from 0 to 1000000");
+        EQUALS(pntr_tcl_eval(tcl, "circle 10 10 1000000 red; fillcircle 10 10 1000000 red; line -1000000 -1000000 1000000 1000000 red 64"), true);
         test_unload(tcl);
     });
 })

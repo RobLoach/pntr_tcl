@@ -63,6 +63,7 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 | `arc x y radius start end color ?thickness?` | Draw an arc, in degrees clockwise from the right. |
 | `gradient x y width height topLeft topRight bottomLeft bottomRight` | Draw a rectangle blending between its corner colors. |
 | `text x y color text` | Draw text with pntr_tcl::font, or the default font. |
+| `textsize text` | Get how big text is when drawn, as "width height". |
 | `font file ?size?`, `font file characters`, `font default` | Use a TTF font, a BMFont image with its characters, or the default font. |
 | `image file x y` | Draw an image file. |
 | `size ?width height ?color??` | Get the image's size as "width height", or resize the canvas, keeping the image at the top left. |
@@ -75,7 +76,9 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 | `source file` | Run another script, relative to the one running. |
 | `puts ?-nonewline? text` | Print text, through PNTR_TCL_PUTS. |
 
-Colors are names like `red`, or hex like `#ff0000` and `#ff000080`. The tolerance is how far each color channel may be from the expected one. With `pntr_tcl::update` set, `assert image` saves the image to the file rather than comparing with it, which updates reference images.
+Colors are names like `red`, or hex like `#ff0000`, `#ff000080`, `#f00` and `#f008`. The names are pntr's: black, white, raywhite, gray, lightgray, darkgray, red, maroon, orange, yellow, gold, green, lime, darkgreen, skyblue, blue, darkblue, purple, violet, darkpurple, pink, magenta, beige, brown, darkbrown and blank. The tolerance is how far each color channel may be from the expected one. With `pntr_tcl::update` set, `assert image` saves the image to the file rather than comparing with it, which updates reference images.
+
+Numbers are from -1000000 to 1000000, which is far beyond any image, while keeping drawing fast. Thicknesses are from 1 to 64, and ellipse radii and rounded corners are from 0 to 30000.
 
 ## pntr_tcl
 

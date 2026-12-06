@@ -89,6 +89,7 @@
  * | `arc x y radius start end color ?thickness?` | Draw an arc, in degrees clockwise from the right. |
  * | `gradient x y width height topLeft topRight bottomLeft bottomRight` | Draw a rectangle blending between its corner colors. |
  * | `text x y color text` | Draw text with pntr_tcl::font, or the default font. |
+ * | `textsize text` | Get how big text is when drawn, as "width height". |
  * | `font file ?size?`, `font file characters`, `font default` | Use a TTF font, a BMFont image with its characters, or the default font. |
  * | `image file x y` | Draw an image file. |
  * | `size ?width height ?color??` | Get the image's size as "width height", or resize the canvas, keeping the image at the top left. |
@@ -101,9 +102,15 @@
  * | `source file` | Run another script, relative to the one running. |
  * | `puts ?-nonewline? text` | Print text, through PNTR_TCL_PUTS. |
  *
- * Colors are names like `red`, or hex like `#ff0000` and `#ff000080`. The tolerance is how far
- * each color channel may be from the expected one. With pntr_tcl::update set, `assert image`
- * saves the image to the file rather than comparing with it, which updates reference images.
+ * Colors are names like `red`, or hex like `#ff0000`, `#ff000080`, `#f00` and `#f008`. The names
+ * are pntr's: black, white, raywhite, gray, lightgray, darkgray, red, maroon, orange, yellow,
+ * gold, green, lime, darkgreen, skyblue, blue, darkblue, purple, violet, darkpurple, pink,
+ * magenta, beige, brown, darkbrown and blank. The tolerance is how far each color channel may be
+ * from the expected one. With pntr_tcl::update set, `assert image` saves the image to the file
+ * rather than comparing with it, which updates reference images.
+ *
+ * Numbers are from -1000000 to 1000000, which is far beyond any image, while keeping drawing fast.
+ * Thicknesses are from 1 to 64, and ellipse radii and rounded corners are from 0 to 30000.
  *
  * Add your own commands to pntr_tcl::tcl with TCL_CreateCommand(), and get the pntr_tcl back
  * in them with pntr_tcl_get().
@@ -165,7 +172,7 @@ typedef struct pntr_tcl {
  *
  * @param image The image to draw on and check. Can be changed later through pntr_tcl::image.
  *
- * @return The new interpreter, or NULL on failure. Unload it with pntr_unload_tcl().
+ * @return The new interpreter, or NULL on failure, or when the image is NULL. Unload it with pntr_unload_tcl().
  */
 PNTR_API pntr_tcl* pntr_load_tcl(pntr_image* image);
 
@@ -295,6 +302,23 @@ PNTR_API TCL_Result pntr_tcl_get_int(TCL* tcl, const char* text, int* value);
  */
 #define PNTR_TCL_MAX_POINTS 512
 
+/**
+ * The largest whole number that a command takes, like a position, size, radius or thickness.
+ */
+#define PNTR_TCL_MAX_INT 1000000
+
+/**
+ * The thickest that lines can be. pntr draws them a point at a time, with the thickness squared
+ * at each, so thicker would be slow.
+ */
+#define PNTR_TCL_MAX_THICKNESS 64
+
+/**
+ * The largest an ellipse's radius can be, so that pntr's math on it doesn't overflow, and the
+ * largest a rounded rectangle's corners can be, as they're drawn a point at a time.
+ */
+#define PNTR_TCL_MAX_ELLIPSE 30000
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -326,8 +350,9 @@ PNTR_API TCL_Result pntr_tcl_get_int(TCL* tcl, const char* text, int* value) {
     if (TCL_ParseInt(tcl, text, &number) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (number > 1000000000 || number < -1000000000) {
-        return TCL_Error(tcl, "integer value too large to represent: \"%s\"", text);
+    // Far beyond any image, while small enough that drawing with it can't overflow or run forever.
+    if (number > PNTR_TCL_MAX_INT || number < -PNTR_TCL_MAX_INT) {
+        return TCL_Error(tcl, "expected a number from -%d to %d but got \"%s\"", PNTR_TCL_MAX_INT, PNTR_TCL_MAX_INT, text);
     }
     *value = number;
     return TCL_OK;
@@ -341,16 +366,17 @@ static int _pntr_tcl_hex(char c) {
 }
 
 PNTR_API TCL_Result pntr_tcl_get_color(TCL* tcl, const char* text, pntr_color* color) {
-    // Hex, like #ff0000 or #ff000080.
+    // Hex, like #ff0000 or #ff000080, or short, like #f00 or #f008.
     if (text[0] == '#') {
         size_t length = strlen(text + 1);
         unsigned char channels[4] = {0, 0, 0, 255};
-        bool valid = length == 6 || length == 8;
-        for (size_t i = 0; valid && i < length; i += 2) {
+        bool valid = length == 3 || length == 4 || length == 6 || length == 8;
+        size_t digits = (length <= 4) ? 1 : 2;
+        for (size_t i = 0; valid && i < length; i += digits) {
             int high = _pntr_tcl_hex(text[1 + i]);
-            int low = _pntr_tcl_hex(text[2 + i]);
+            int low = (digits == 1) ? high : _pntr_tcl_hex(text[2 + i]);
             valid = high >= 0 && low >= 0;
-            channels[i / 2] = (unsigned char)(high * 16 + low);
+            channels[i / digits] = (unsigned char)(high * 16 + low);
         }
         if (valid) {
             *color = pntr_new_color(channels[0], channels[1], channels[2], channels[3]);
@@ -365,21 +391,29 @@ PNTR_API TCL_Result pntr_tcl_get_color(TCL* tcl, const char* text, pntr_color* c
     } colors[] = {
         {"black", PNTR_BLACK},
         {"white", PNTR_WHITE},
+        {"raywhite", PNTR_RAYWHITE},
         {"gray", PNTR_GRAY},
         {"lightgray", PNTR_LIGHTGRAY},
         {"darkgray", PNTR_DARKGRAY},
         {"red", PNTR_RED},
+        {"maroon", PNTR_MAROON},
         {"orange", PNTR_ORANGE},
         {"yellow", PNTR_YELLOW},
         {"gold", PNTR_GOLD},
         {"green", PNTR_GREEN},
         {"lime", PNTR_LIME},
+        {"darkgreen", PNTR_DARKGREEN},
         {"skyblue", PNTR_SKYBLUE},
         {"blue", PNTR_BLUE},
+        {"darkblue", PNTR_DARKBLUE},
         {"purple", PNTR_PURPLE},
+        {"violet", PNTR_VIOLET},
+        {"darkpurple", PNTR_DARKPURPLE},
         {"pink", PNTR_PINK},
         {"magenta", PNTR_MAGENTA},
+        {"beige", PNTR_BEIGE},
         {"brown", PNTR_BROWN},
+        {"darkbrown", PNTR_DARKBROWN},
         {"blank", PNTR_BLANK},
     };
     for (size_t i = 0; i < sizeof(colors) / sizeof(colors[0]); i++) {
@@ -408,9 +442,10 @@ static TCL_Result _pntr_tcl_ints(TCL* tcl, const char* argv[], int first, int co
  * radius can't overflow.
  */
 static int _pntr_tcl_offset(int base, float offset) {
-    offset = (offset > 1.0e9f) ? 1.0e9f : (offset < -1.0e9f) ? -1.0e9f : offset;
+    float limit = (float)PNTR_TCL_MAX_INT;
+    offset = (offset > limit) ? limit : (offset < -limit) ? -limit : offset;
     long long value = (long long)base + ((offset >= 0.0f) ? (long long)(offset + 0.5f) : -(long long)(-offset + 0.5f));
-    return (value > 1000000000LL) ? 1000000000 : (value < -1000000000LL) ? -1000000000 : (int)value;
+    return (value > PNTR_TCL_MAX_INT) ? PNTR_TCL_MAX_INT : (value < -PNTR_TCL_MAX_INT) ? -PNTR_TCL_MAX_INT : (int)value;
 }
 
 /**
@@ -462,6 +497,39 @@ static TCL_Result _pntr_tcl_pixel(TCL* tcl, int argc, const char* argv[], void* 
 }
 
 /**
+ * Parses a line thickness, from 1 to PNTR_TCL_MAX_THICKNESS.
+ */
+static TCL_Result _pntr_tcl_thickness(TCL* tcl, const char* text, int* thickness) {
+    if (pntr_tcl_get_int(tcl, text, thickness) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (*thickness < 1 || *thickness > PNTR_TCL_MAX_THICKNESS) {
+        return TCL_Error(tcl, "thickness must be from 1 to %d", PNTR_TCL_MAX_THICKNESS);
+    }
+    return TCL_OK;
+}
+
+/**
+ * Fails unless an ellipse's radii are from 0 to PNTR_TCL_MAX_ELLIPSE.
+ */
+static TCL_Result _pntr_tcl_ellipse_radii(TCL* tcl, int radiusX, int radiusY) {
+    if (radiusX < 0 || radiusY < 0 || radiusX > PNTR_TCL_MAX_ELLIPSE || radiusY > PNTR_TCL_MAX_ELLIPSE) {
+        return TCL_Error(tcl, "an ellipse's radii must be from 0 to %d", PNTR_TCL_MAX_ELLIPSE);
+    }
+    return TCL_OK;
+}
+
+/**
+ * Fails unless a rounded rectangle's corner radius is from 0 to PNTR_TCL_MAX_ELLIPSE.
+ */
+static TCL_Result _pntr_tcl_corner_radius(TCL* tcl, int radius) {
+    if (radius < 0 || radius > PNTR_TCL_MAX_ELLIPSE) {
+        return TCL_Error(tcl, "radius must be from 0 to %d", PNTR_TCL_MAX_ELLIPSE);
+    }
+    return TCL_OK;
+}
+
+/**
  * Runs the commands shaped like "name ints... color ?thickness?", like rect and line.
  */
 static TCL_Result _pntr_tcl_shape(TCL* tcl, int argc, const char* argv[], int ints, bool thick, const char* usage, int* v, pntr_color* color, int* thickness) {
@@ -470,7 +538,7 @@ static TCL_Result _pntr_tcl_shape(TCL* tcl, int argc, const char* argv[], int in
     }
     *thickness = 1;
     if (thick && argc > ints + 2) {
-        return pntr_tcl_get_int(tcl, argv[ints + 2], thickness);
+        return _pntr_tcl_thickness(tcl, argv[ints + 2], thickness);
     }
     return TCL_OK;
 }
@@ -498,7 +566,7 @@ static TCL_Result _pntr_tcl_fillrect(TCL* tcl, int argc, const char* argv[], voi
 static TCL_Result _pntr_tcl_roundrect(TCL* tcl, int argc, const char* argv[], void* userdata) {
     int v[5], thickness;
     pntr_color color;
-    if (_pntr_tcl_shape(tcl, argc, argv, 5, true, "roundrect x y width height radius color ?thickness?", v, &color, &thickness) != TCL_OK) {
+    if (_pntr_tcl_shape(tcl, argc, argv, 5, true, "roundrect x y width height radius color ?thickness?", v, &color, &thickness) != TCL_OK || _pntr_tcl_corner_radius(tcl, v[4]) != TCL_OK) {
         return TCL_ERROR;
     }
     pntr_draw_rectangle_thick_rounded(((pntr_tcl*)userdata)->image, v[0], v[1], v[2], v[3], v[4], v[4], v[4], v[4], thickness, color);
@@ -508,7 +576,7 @@ static TCL_Result _pntr_tcl_roundrect(TCL* tcl, int argc, const char* argv[], vo
 static TCL_Result _pntr_tcl_fillroundrect(TCL* tcl, int argc, const char* argv[], void* userdata) {
     int v[5], thickness;
     pntr_color color;
-    if (_pntr_tcl_shape(tcl, argc, argv, 5, false, "fillroundrect x y width height radius color", v, &color, &thickness) != TCL_OK) {
+    if (_pntr_tcl_shape(tcl, argc, argv, 5, false, "fillroundrect x y width height radius color", v, &color, &thickness) != TCL_OK || _pntr_tcl_corner_radius(tcl, v[4]) != TCL_OK) {
         return TCL_ERROR;
     }
     pntr_draw_rectangle_rounded_fill(((pntr_tcl*)userdata)->image, v[0], v[1], v[2], v[3], v[4], color);
@@ -568,7 +636,7 @@ static TCL_Result _pntr_tcl_fillcircle(TCL* tcl, int argc, const char* argv[], v
 static TCL_Result _pntr_tcl_ellipse(TCL* tcl, int argc, const char* argv[], void* userdata) {
     int v[4], thickness;
     pntr_color color;
-    if (_pntr_tcl_shape(tcl, argc, argv, 4, true, "ellipse x y radiusX radiusY color ?thickness?", v, &color, &thickness) != TCL_OK) {
+    if (_pntr_tcl_shape(tcl, argc, argv, 4, true, "ellipse x y radiusX radiusY color ?thickness?", v, &color, &thickness) != TCL_OK || _pntr_tcl_ellipse_radii(tcl, v[2], v[3]) != TCL_OK) {
         return TCL_ERROR;
     }
     pntr_draw_ellipse_thick(((pntr_tcl*)userdata)->image, v[0], v[1], v[2], v[3], thickness, color);
@@ -578,7 +646,7 @@ static TCL_Result _pntr_tcl_ellipse(TCL* tcl, int argc, const char* argv[], void
 static TCL_Result _pntr_tcl_fillellipse(TCL* tcl, int argc, const char* argv[], void* userdata) {
     int v[4], thickness;
     pntr_color color;
-    if (_pntr_tcl_shape(tcl, argc, argv, 4, false, "fillellipse x y radiusX radiusY color", v, &color, &thickness) != TCL_OK) {
+    if (_pntr_tcl_shape(tcl, argc, argv, 4, false, "fillellipse x y radiusX radiusY color", v, &color, &thickness) != TCL_OK || _pntr_tcl_ellipse_radii(tcl, v[2], v[3]) != TCL_OK) {
         return TCL_ERROR;
     }
     pntr_draw_ellipse_fill(((pntr_tcl*)userdata)->image, v[0], v[1], v[2], v[3], color);
@@ -595,7 +663,7 @@ static TCL_Result _pntr_tcl_points(TCL* tcl, int argc, const char* argv[], pntr_
     }
     int first = (thick && argc % 2 == 1) ? 3 : 2;
     int thickness = 1;
-    if (first == 3 && pntr_tcl_get_int(tcl, argv[2], &thickness) != TCL_OK) {
+    if (first == 3 && _pntr_tcl_thickness(tcl, argv[2], &thickness) != TCL_OK) {
         return TCL_ERROR;
     }
     int count = (argc - first) / 2;
@@ -642,8 +710,11 @@ static TCL_Result _pntr_tcl_arc(TCL* tcl, int argc, const char* argv[], void* us
     int thickness = 1;
     if (_pntr_tcl_args(tcl, argc, 6, 7, "arc x y radius start end color ?thickness?") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK ||
         TCL_ParseFloat(tcl, argv[3], &radius) != TCL_OK || TCL_ParseFloat(tcl, argv[4], &start) != TCL_OK || TCL_ParseFloat(tcl, argv[5], &end) != TCL_OK ||
-        pntr_tcl_get_color(tcl, argv[6], &color) != TCL_OK || (argc > 7 && pntr_tcl_get_int(tcl, argv[7], &thickness) != TCL_OK)) {
+        pntr_tcl_get_color(tcl, argv[6], &color) != TCL_OK || (argc > 7 && _pntr_tcl_thickness(tcl, argv[7], &thickness) != TCL_OK)) {
         return TCL_ERROR;
+    }
+    if (!(radius >= 0.0f && radius <= (float)PNTR_TCL_MAX_INT)) {
+        return TCL_Error(tcl, "radius must be from 0 to %d", PNTR_TCL_MAX_INT);
     }
 
     // Points along the arc, about two pixels apart, from the start to the end angle inclusive.
@@ -675,6 +746,23 @@ static TCL_Result _pntr_tcl_gradient(TCL* tcl, int argc, const char* argv[], voi
     return TCL_OK;
 }
 
+/**
+ * The font that text is drawn with: pntr_tcl::font, or the default font, setting an error when
+ * there's neither.
+ */
+static pntr_font* _pntr_tcl_font_for_text(TCL* tcl, pntr_tcl* state) {
+    if (state->font != NULL) {
+        return state->font;
+    }
+    if (state->defaultFont == NULL) {
+        state->defaultFont = pntr_load_font_default();
+    }
+    if (state->defaultFont == NULL) {
+        TCL_Error(tcl, "no font, set pntr_tcl::font or define PNTR_ENABLE_DEFAULT_FONT");
+    }
+    return state->defaultFont;
+}
+
 static TCL_Result _pntr_tcl_text(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
     int v[2];
@@ -682,18 +770,24 @@ static TCL_Result _pntr_tcl_text(TCL* tcl, int argc, const char* argv[], void* u
     if (_pntr_tcl_args(tcl, argc, 4, 4, "text x y color text") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK || pntr_tcl_get_color(tcl, argv[3], &color) != TCL_OK) {
         return TCL_ERROR;
     }
-    pntr_font* font = state->font;
+    pntr_font* font = _pntr_tcl_font_for_text(tcl, state);
     if (font == NULL) {
-        if (state->defaultFont == NULL) {
-            state->defaultFont = pntr_load_font_default();
-        }
-        font = state->defaultFont;
-    }
-    if (font == NULL) {
-        return TCL_Error(tcl, "no font, set pntr_tcl::font or define PNTR_ENABLE_DEFAULT_FONT");
+        return TCL_ERROR;
     }
     pntr_draw_text(state->image, font, argv[4], v[0], v[1], color);
     return TCL_OK;
+}
+
+static TCL_Result _pntr_tcl_textsize(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    if (_pntr_tcl_args(tcl, argc, 1, 1, "textsize text") != TCL_OK) {
+        return TCL_ERROR;
+    }
+    pntr_font* font = _pntr_tcl_font_for_text(tcl, (pntr_tcl*)userdata);
+    if (font == NULL) {
+        return TCL_ERROR;
+    }
+    pntr_vector size = pntr_measure_text_ex(font, argv[1], 0);
+    return TCL_SetResultf(tcl, "%d %d", size.x, size.y);
 }
 
 /**
@@ -1082,6 +1176,9 @@ static TCL_Result _pntr_tcl_source(TCL* tcl, int argc, const char* argv[], void*
 }
 
 PNTR_API pntr_tcl* pntr_load_tcl(pntr_image* image) {
+    if (image == NULL) {
+        return NULL;
+    }
     pntr_tcl* state = (pntr_tcl*)pntr_load_memory(sizeof(pntr_tcl));
     if (state == NULL) {
         return NULL;
@@ -1119,6 +1216,7 @@ PNTR_API pntr_tcl* pntr_load_tcl(pntr_image* image) {
         {"arc", _pntr_tcl_arc},
         {"gradient", _pntr_tcl_gradient},
         {"text", _pntr_tcl_text},
+        {"textsize", _pntr_tcl_textsize},
         {"font", _pntr_tcl_font},
         {"image", _pntr_tcl_image},
         {"size", _pntr_tcl_size},
