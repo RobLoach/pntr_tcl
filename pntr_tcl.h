@@ -243,6 +243,16 @@ PNTR_API TCL_Result pntr_tcl_get_color(TCL* tcl, const char* text, pntr_color* c
  */
 PNTR_API TCL_Result pntr_tcl_get_int(TCL* tcl, const char* text, int* value);
 
+/**
+ * Whether a script is complete, with its braces, brackets and quotes closed, and not ending with a
+ * backslash. Reading a script a line at a time, like from stdin, this says when to run it.
+ *
+ * @param script The script so far.
+ *
+ * @return True when it's complete.
+ */
+PNTR_API bool pntr_tcl_is_complete(const char* script);
+
 #ifdef __cplusplus
 }
 #endif
@@ -1283,6 +1293,136 @@ PNTR_API bool pntr_tcl_eval_file(pntr_tcl* tcl, const char* fileName) {
         return false;
     }
     return _pntr_tcl_finish(tcl, _pntr_tcl_run_file(tcl, fileName));
+}
+
+// Completeness, which follows Tcl's parsing rules without evaluating anything, from tclsh in MicroTCL.
+
+static int _pntr_tcl_scan_script(const char** text, int nested);
+
+static int _pntr_tcl_is_space(char c) {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\v' || c == '\f';
+}
+
+static int _pntr_tcl_is_word_end(char c, int nested) {
+    return c == '\0' || _pntr_tcl_is_space(c) || c == '\n' || c == ';' || (nested && c == ']');
+}
+
+/**
+ * Skips a word, returning 0 if the script ends before the word does.
+ */
+static int _pntr_tcl_scan_word(const char** text, int nested) {
+    const char* p = *text;
+    if (*p == '{') {
+        int depth = 1;
+        for (p++; depth > 0; p++) {
+            if (*p == '\0') {
+                return 0;
+            }
+            if (*p == '\\') {
+                if (*++p == '\0') {
+                    return 0;
+                }
+            }
+            else if (*p == '{') {
+                depth++;
+            }
+            else if (*p == '}') {
+                depth--;
+            }
+        }
+        *text = p;
+        return 1;
+    }
+
+    int quoted = *p == '"';
+    if (quoted) {
+        p++;
+    }
+    for (;;) {
+        if (quoted ? *p == '"' : _pntr_tcl_is_word_end(*p, nested)) {
+            break;
+        }
+        if (*p == '\0') {
+            return 0;
+        }
+        if (*p == '\\') {
+            if (*++p == '\0') {
+                return 0;
+            }
+            p++;
+        }
+        else if (*p == '[') {
+            p++;
+            if (!_pntr_tcl_scan_script(&p, 1)) {
+                return 0;
+            }
+        }
+        else {
+            p++;
+        }
+    }
+    *text = quoted ? p + 1 : p;
+    return 1;
+}
+
+/**
+ * Skips the commands of a script, or of a [command substitution] up to its ].
+ */
+static int _pntr_tcl_scan_script(const char** text, int nested) {
+    const char* p = *text;
+    for (;;) {
+        while (_pntr_tcl_is_space(*p) || *p == '\n' || *p == ';') {
+            p++;
+        }
+        if (*p == '\\') {
+            if (p[1] == '\0') {
+                return 0;
+            }
+            if (p[1] == '\n') {
+                p += 2;
+                continue;
+            }
+        }
+        if (*p == '\0') {
+            return !nested;
+        }
+        if (nested && *p == ']') {
+            *text = p + 1;
+            return 1;
+        }
+        if (*p == '#') {
+            while (*p != '\0' && *p != '\n') {
+                if (*p == '\\' && *++p == '\0') {
+                    return 0;
+                }
+                p++;
+            }
+            continue;
+        }
+        for (;;) {
+            while (_pntr_tcl_is_space(*p)) {
+                p++;
+            }
+            if (*p == '\\' && p[1] == '\n') {
+                p += 2;
+                continue;
+            }
+            if (*p == '\\' && p[1] == '\0') {
+                return 0;
+            }
+            if (*p == '\0' || *p == '\n' || *p == ';' || (nested && *p == ']')) {
+                break;
+            }
+            if (!_pntr_tcl_scan_word(&p, nested)) {
+                return 0;
+            }
+        }
+    }
+}
+
+
+PNTR_API bool pntr_tcl_is_complete(const char* script) {
+    return script != NULL && _pntr_tcl_scan_script(&script, 0) != 0;
 }
 
 PNTR_API const char* pntr_tcl_error(pntr_tcl* tcl) {

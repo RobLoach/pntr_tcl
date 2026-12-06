@@ -1,18 +1,24 @@
 /**
  * pntr_tcl: Runs Tcl scripts that draw on, check and save an image, with pntr_tcl.
  *
- *     pntr_tcl [--size=WIDTHxHEIGHT] [--update] [file.tcl ...]
+ *     pntr_tcl [--size=WIDTHxHEIGHT] [--update] [--limit=COMMANDS] [file.tcl ...]
  *
- * With no files, the script is read from stdin. The image starts blank, at 256x256 unless
- * --size says otherwise, and the size command can change it. With --update, assert image saves
- * the image as the reference. The exit code is 1 when a script fails, after printing where.
+ * The image starts blank, at 256x256 unless --size says otherwise, and the size command can
+ * change it. With --update, assert image saves the image as the reference. Each script, or each
+ * command from stdin, can run at most --limit commands, 1000000 unless it says otherwise, or 0
+ * for no limit, so that one that never ends, like while 1 {}, fails rather than running forever.
+ *
+ * Files stop at the first error, printing where it is. With no files, commands come from stdin,
+ * each running once it's complete, so another program can drive it: each replies with a line,
+ * which is its result, or "error: stdin:3: ..." without stopping. Either way, the exit code is 1
+ * if anything failed.
  *
  *     pntr_tcl --size=200x200 face.tcl
  *     printf 'clear red\nscreenshot red.png\n' | pntr_tcl
  */
-#include <stdio.h> // fread(), fprintf()
+#include <stdio.h> // fgets(), fprintf()
 #include <stdlib.h> // strtol(), malloc()
-#include <string.h> // strncmp()
+#include <string.h> // strncmp(), memcpy()
 
 #define PNTR_ENABLE_DEFAULT_FONT
 #define PNTR_ENABLE_TTF
@@ -23,35 +29,62 @@
 #include "../pntr_tcl.h"
 
 /**
- * Reads all of stdin, to free with free().
+ * Runs the commands from stdin, each once it's complete, replying to each with a line.
+ *
+ * @return False if any command failed.
  */
-static char* read_stdin(void) {
+static bool run_stdin(pntr_tcl* tcl) {
+    bool succeeded = true;
+    char line[4096];
     size_t length = 0;
     size_t capacity = 4096;
-    char* text = (char*)malloc(capacity);
-    while (text != NULL) {
-        length += fread(text + length, 1, capacity - length - 1, stdin);
-        if (length + 1 < capacity) {
-            break;
-        }
-        capacity *= 2;
-        char* grown = (char*)realloc(text, capacity);
-        if (grown == NULL) {
-            free(text);
-            return NULL;
-        }
-        text = grown;
+    char* command = (char*)malloc(capacity);
+    if (command == NULL) {
+        return false;
     }
-    if (text != NULL) {
-        text[length] = '\0';
+    command[0] = '\0';
+    int lines = 0;
+    int start = 1;
+    while (fgets(line, sizeof(line), stdin) != NULL) {
+        lines++;
+        size_t lineLength = strlen(line);
+        if (length + lineLength + 1 > capacity) {
+            capacity = (length + lineLength + 1) * 2;
+            char* grown = (char*)realloc(command, capacity);
+            if (grown == NULL) {
+                succeeded = false;
+                break;
+            }
+            command = grown;
+        }
+        memcpy(command + length, line, lineLength + 1);
+        length += lineLength;
+        if (!pntr_tcl_is_complete(command)) {
+            continue;
+        }
+
+        if (TCL_Eval(tcl->tcl, command) == TCL_OK) {
+            printf("%s\n", TCL_GetResult(tcl->tcl));
+        }
+        else {
+            succeeded = false;
+            int errorLine = TCL_GetErrorLine(tcl->tcl);
+            printf("error: stdin:%d: %s\n", start + ((errorLine > 0) ? errorLine - 1 : 0), TCL_GetResult(tcl->tcl));
+        }
+        fflush(stdout);
+        length = 0;
+        command[0] = '\0';
+        start = lines + 1;
     }
-    return text;
+    free(command);
+    return succeeded;
 }
 
 int main(int argc, char* argv[]) {
     int width = 256;
     int height = 256;
     bool update = false;
+    long limit = 1000000;
     int files = 0;
     for (int i = 1; i < argc; i++) {
         if (strncmp(argv[i], "--size=", 7) == 0) {
@@ -66,8 +99,16 @@ int main(int argc, char* argv[]) {
         else if (strcmp(argv[i], "--update") == 0) {
             update = true;
         }
+        else if (strncmp(argv[i], "--limit=", 8) == 0) {
+            char* end = NULL;
+            limit = strtol(argv[i] + 8, &end, 10);
+            if (limit < 0 || limit > 2147483647L || end == argv[i] + 8 || *end != '\0') {
+                fprintf(stderr, "pntr_tcl: --limit must be a number of commands, or 0 for no limit\n");
+                return 1;
+            }
+        }
         else if (strcmp(argv[i], "--help") == 0) {
-            printf("pntr_tcl [--size=WIDTHxHEIGHT] [--update] [file.tcl ...]\n");
+            printf("pntr_tcl [--size=WIDTHxHEIGHT] [--update] [--limit=COMMANDS] [file.tcl ...]\n");
             return 0;
         }
         else {
@@ -83,6 +124,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     tcl->update = update;
+    TCL_SetCommandLimit(tcl->tcl, (int)limit);
 
     bool succeeded = true;
     if (files > 0) {
@@ -93,12 +135,10 @@ int main(int argc, char* argv[]) {
         }
     }
     else {
-        char* script = read_stdin();
-        succeeded = script != NULL && pntr_tcl_eval(tcl, script);
-        free(script);
+        succeeded = run_stdin(tcl);
     }
 
-    if (!succeeded) {
+    if (!succeeded && files > 0) {
         fflush(stdout);
         fprintf(stderr, "%s\n", pntr_tcl_error(tcl));
     }

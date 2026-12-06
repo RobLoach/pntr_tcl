@@ -22,7 +22,12 @@ if (PNTR_TCL_BUILD_CLI)
 
     add_test(NAME pntr_tcl_cli COMMAND pntr_tcl_cli --size=20x10 resources/script_cli.tcl WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     if (UNIX)
-        add_test(NAME pntr_tcl_cli_stdin COMMAND sh -c "printf 'clear red\\nputs [size]\\nassert pixel 0 0 white\\n' | $<TARGET_FILE:pntr_tcl_cli>")
-        set_tests_properties(pntr_tcl_cli_stdin PROPERTIES PASS_REGULAR_EXPRESSION "^256 256\nline 3: pixel 0 0 is #e62937ff, not white\n$")
+        # Each command from stdin replies with a line, its result or its error, without stopping.
+        add_test(NAME pntr_tcl_cli_stdin COMMAND sh -c "printf 'clear red\\nputs [size]\\nassert pixel 0 0 white\\nproc twice {n} {\\n    expr {$n * 2}\\n}\\ntwice 21\\n' | $<TARGET_FILE:pntr_tcl_cli>")
+        set_tests_properties(pntr_tcl_cli_stdin PROPERTIES PASS_REGULAR_EXPRESSION "^\n256 256\n\nerror: stdin:3: pixel 0 0 is #e62937ff, not white\n\n42\n$")
+
+        # A script that never ends stops at the limit.
+        add_test(NAME pntr_tcl_cli_limit COMMAND sh -c "printf 'while 1 {}\\n' | $<TARGET_FILE:pntr_tcl_cli> --limit=1000")
+        set_tests_properties(pntr_tcl_cli_limit PROPERTIES PASS_REGULAR_EXPRESSION "^error: stdin:1: command count limit exceeded\n$")
     endif()
 endif()

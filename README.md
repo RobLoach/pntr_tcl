@@ -82,12 +82,16 @@ Numbers are from -1000000 to 1000000, which is far beyond any image, while keepi
 
 ## pntr_tcl
 
-[bin/pntr_tcl.c](bin/pntr_tcl.c) runs scripts without writing C, from files or stdin, against a blank image:
+[bin/pntr_tcl.c](bin/pntr_tcl.c) runs scripts without writing C, from files or stdin, against a blank image, 256x256 unless `--size` says otherwise:
 
 ```bash
 pntr_tcl --size=200x200 face.tcl
 printf 'clear red\nscreenshot red.png\n' | pntr_tcl
 ```
+
+A file stops at its first error, saying where it is. From stdin, each command runs as soon as it's complete, and replies with a line, which is its result, or `error: stdin:3: ...` without stopping, so another program can drive it. Each script, or command from stdin, can run at most `--limit` commands, 1000000 unless it says otherwise, or 0 for no limit, so that one that never ends, like `while 1 {}`, fails rather than running forever. With `--update`, `assert image` saves the image as the reference.
+
+To read a script a line at a time yourself, `pntr_tcl_is_complete()` says when it's complete, with its braces, brackets and quotes closed.
 
 ## Build
 

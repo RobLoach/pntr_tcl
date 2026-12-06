@@ -331,6 +331,17 @@ MODULE(pntr_tcl, {
         test_unload(tcl);
     });
 
+    IT("pntr_tcl_is_complete()", {
+        EQUALS(pntr_tcl_is_complete("clear red"), true);
+        EQUALS(pntr_tcl_is_complete("proc f {} {\n"), false);
+        EQUALS(pntr_tcl_is_complete("proc f {} {\n}\n"), true);
+        EQUALS(pntr_tcl_is_complete("puts [size"), false);
+        EQUALS(pntr_tcl_is_complete("puts \"a"), false);
+        EQUALS(pntr_tcl_is_complete("clear \\"), false);
+        EQUALS(pntr_tcl_is_complete("puts {\\}}"), true);
+        EQUALS(pntr_tcl_is_complete(NULL), false);
+    });
+
     IT("limits, so drawing stays fast", {
         pntr_tcl* tcl = test_tcl();
         EQUALS(pntr_tcl_eval(tcl, "line 0 0 5 5 red 65"), false);
