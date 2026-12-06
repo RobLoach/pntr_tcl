@@ -1,0 +1,108 @@
+# pntr_tcl
+
+Draw on, check and save [pntr](https://github.com/robloach/pntr) images with [Tcl](https://www.tcl-lang.org/) scripts, through [MicroTCL](https://github.com/RobLoach/MicroTCL). It's useful for tests with reference images, and for generating images without writing C.
+
+```tcl
+# face.tcl
+clear #87ceeb
+fillcircle 100 105 70 #ffd93b
+foreach x {75 125} {
+    fillcircle $x 85 9 black
+}
+arc 100 105 38 25 155 black 3
+text 76 12 black "Hello!"
+assert pixel 100 105 #ffd93b
+assert image expected.png 2 diff.png
+screenshot face.png
+```
+
+## Usage
+
+Include [pntr.h](https://github.com/robloach/pntr) first, then [pntr_tcl.h](pntr_tcl.h). In one source file, define `PNTR_TCL_IMPLEMENTATION` before including it, which also adds MicroTCL's implementation from [external/MicroTCL.h](external/MicroTCL.h).
+
+```c
+#define PNTR_IMPLEMENTATION
+#include "pntr.h"
+
+#define PNTR_TCL_IMPLEMENTATION
+#include "pntr_tcl.h"
+
+pntr_image* image = pntr_gen_image_color(200, 200, PNTR_BLACK);
+pntr_tcl* tcl = pntr_load_tcl(image);
+if (!pntr_tcl_eval_file(tcl, "face.tcl")) {
+    printf("%s\n", pntr_tcl_error(tcl)); // Like "face.tcl:3: invalid command name "nope""
+}
+pntr_unload_tcl(tcl);
+```
+
+Add your own commands with MicroTCL's `TCL_CreateCommand()`, and get the `pntr_tcl` back in them with `pntr_tcl_get()`. Define `PNTR_TCL_PUTS(tcl, text, length)` to send what `puts` prints somewhere other than stdout. MicroTCL's memory goes through pntr's, so `PNTR_MALLOC`, `PNTR_FREE` and `PNTR_MEMCPY` apply to it.
+
+## Commands
+
+Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr`:
+
+| Command | Description |
+| --- | --- |
+| `clear color` | Fill the image with a color. |
+| `pixel x y ?color?` | Draw a pixel, or get its color, like `#e62937ff`. |
+| `rect x y width height color ?thickness?` | Draw a rectangle outline. |
+| `fillrect x y width height color` | Draw a filled rectangle. |
+| `roundrect x y width height radius color ?thickness?` | Draw a rounded rectangle outline. |
+| `fillroundrect x y width height radius color` | Draw a filled rounded rectangle. |
+| `line x1 y1 x2 y2 color ?thickness?` | Draw a line. |
+| `polyline color ?thickness? x1 y1 x2 y2 ...` | Draw connected lines. |
+| `triangle x1 y1 x2 y2 x3 y3 color ?thickness?` | Draw a triangle outline. |
+| `filltriangle x1 y1 x2 y2 x3 y3 color` | Draw a filled triangle. |
+| `polygon color ?thickness? x1 y1 x2 y2 x3 y3 ...` | Draw a polygon outline. |
+| `fillpolygon color x1 y1 x2 y2 x3 y3 ...` | Draw a filled polygon. |
+| `circle x y radius color` | Draw a circle outline. |
+| `fillcircle x y radius color` | Draw a filled circle. |
+| `ellipse x y radiusX radiusY color ?thickness?` | Draw an ellipse outline. |
+| `fillellipse x y radiusX radiusY color` | Draw a filled ellipse. |
+| `arc x y radius start end color ?thickness?` | Draw an arc, in degrees clockwise from the right. |
+| `gradient x y width height topLeft topRight bottomLeft bottomRight` | Draw a rectangle blending between its corner colors. |
+| `text x y color text` | Draw text with pntr_tcl::font, or the default font. |
+| `font file ?size?`, `font file characters`, `font default` | Use a TTF font, a BMFont image with its characters, or the default font. |
+| `image file x y` | Draw an image file. |
+| `size ?width height ?color??` | Get the image's size as "width height", or resize the canvas, keeping the image at the top left. |
+| `screenshot file ?scale?` | Save the image, optionally scaled up. |
+| `ascii ?columns?` | Get the image as ASCII art. |
+| `assert expression ?message?` | Fail unless the expression is true. |
+| `assert image file ?tolerance? ?diff?` | Fail unless the image matches the file, optionally saving a diff. |
+| `assert pixel x y color ?tolerance?` | Fail unless the pixel is the color. |
+| `ignore x y width height`, `ignore none` | Have `assert image` ignore an area, like a clock, or stop ignoring them. |
+| `source file` | Run another script, relative to the one running. |
+| `puts ?-nonewline? text` | Print text, through PNTR_TCL_PUTS. |
+
+Colors are names like `red`, or hex like `#ff0000` and `#ff000080`. The tolerance is how far each color channel may be from the expected one. With `pntr_tcl::update` set, `assert image` saves the image to the file rather than comparing with it, which updates reference images.
+
+## pntr_tcl
+
+[bin/pntr_tcl.c](bin/pntr_tcl.c) runs scripts without writing C, from files or stdin, against a blank image:
+
+```bash
+pntr_tcl --size=200x200 face.tcl
+printf 'clear red\nscreenshot red.png\n' | pntr_tcl
+```
+
+## Build
+
+Builds the `pntr_tcl` command line tool and runs the tests, fetching pntr:
+
+```bash
+cmake -B build
+cmake --build build
+ctest --test-dir build
+```
+
+## License
+
+Unless stated otherwise, all works are:
+
+- Copyright (c) 2026 [Rob Loach](https://robloach.net)
+
+... and licensed under:
+
+- [zlib License](LICENSE)
+
+[external/MicroTCL.h](external/MicroTCL.h) is [MicroTCL](https://github.com/RobLoach/MicroTCL), also zlib licensed. [test/resources/tuffy.ttf](test/resources/tuffy.ttf) is the public domain Tuffy font.
