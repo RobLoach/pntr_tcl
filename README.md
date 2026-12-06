@@ -17,8 +17,6 @@ screenshot face.png
 
 ![face.png](examples/face.png)
 
-To check an image against a reference image, use `assert image expected.png`, which can save a diff of what changed.
-
 ## Usage
 
 Include [pntr.h](https://github.com/robloach/pntr) first, then [pntr_tcl.h](pntr_tcl.h). In one source file, define `PNTR_TCL_IMPLEMENTATION` before including it, which also adds MicroTCL's implementation from [external/MicroTCL.h](external/MicroTCL.h).
