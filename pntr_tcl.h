@@ -122,6 +122,9 @@
  *   Otherwise, MicroTCL's memory goes through pntr_load_memory(), pntr_unload_memory() and
  *   pntr_memory_copy(), unless MICROTCL_MALLOC, MICROTCL_FREE or MICROTCL_MEMCPY say otherwise.
  * - PNTR_TCL_MAX_IGNORED: The most areas that `assert image` can ignore. Defaults to 16.
+ * - PNTR_TCL_MAX_INT: The largest whole number that a command takes. Defaults to 1000000.
+ * - PNTR_TCL_MAX_THICKNESS: The thickest that lines can be. Defaults to 64.
+ * - PNTR_TCL_MAX_ELLIPSE: The largest radius of an ellipse or a rounded corner. Defaults to 30000.
  * - PNTR_TCL_PUTS(tcl, text, length): Where `puts` writes, given the pntr_tcl. Defaults to stdout,
  *   or nowhere with PNTR_NO_STDIO.
  *
@@ -135,6 +138,30 @@
     #define PNTR_TCL_MICROTCL_H "external/MicroTCL.h"
 #endif
 #include PNTR_TCL_MICROTCL_H
+
+#ifndef PNTR_TCL_MAX_INT
+    /**
+     * The largest whole number that a command takes, like a position, size, radius or thickness,
+     * which is far beyond any image, while keeping drawing fast.
+     */
+    #define PNTR_TCL_MAX_INT 1000000
+#endif
+
+#ifndef PNTR_TCL_MAX_THICKNESS
+    /**
+     * The thickest that lines can be. pntr draws them a point at a time, with the thickness squared
+     * at each, so thicker would be slow.
+     */
+    #define PNTR_TCL_MAX_THICKNESS 64
+#endif
+
+#ifndef PNTR_TCL_MAX_ELLIPSE
+    /**
+     * The largest an ellipse's radius can be, so that pntr's math on it doesn't overflow, and the
+     * largest a rounded rectangle's corners can be, as they're drawn a point at a time.
+     */
+    #define PNTR_TCL_MAX_ELLIPSE 30000
+#endif
 
 #ifndef PNTR_TCL_MAX_IGNORED
     /**
@@ -312,22 +339,6 @@ PNTR_API bool pntr_tcl_is_complete(const char* script);
  */
 #define PNTR_TCL_MAX_POINTS 512
 
-/**
- * The largest whole number that a command takes, like a position, size, radius or thickness.
- */
-#define PNTR_TCL_MAX_INT 1000000
-
-/**
- * The thickest that lines can be. pntr draws them a point at a time, with the thickness squared
- * at each, so thicker would be slow.
- */
-#define PNTR_TCL_MAX_THICKNESS 64
-
-/**
- * The largest an ellipse's radius can be, so that pntr's math on it doesn't overflow, and the
- * largest a rounded rectangle's corners can be, as they're drawn a point at a time.
- */
-#define PNTR_TCL_MAX_ELLIPSE 30000
 
 #ifdef __cplusplus
 extern "C" {

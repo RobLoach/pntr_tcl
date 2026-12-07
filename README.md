@@ -78,7 +78,7 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 
 Colors are names like `red`, or hex like `#ff0000`, `#ff000080`, `#f00` and `#f008`. The names are pntr's: black, white, raywhite, gray, lightgray, darkgray, red, maroon, orange, yellow, gold, green, lime, darkgreen, skyblue, blue, darkblue, purple, violet, darkpurple, pink, magenta, beige, brown, darkbrown and blank. The tolerance is how far each color channel may be from the expected one. With `pntr_tcl::update` set, `assert image` saves the image to the file rather than comparing with it, which updates reference images.
 
-Numbers are from -1000000 to 1000000, which is far beyond any image, while keeping drawing fast. Thicknesses are from 1 to 64, and ellipse radii and rounded corners are from 0 to 30000.
+Numbers are from -1000000 to 1000000, which is far beyond any image, while keeping drawing fast. Thicknesses are from 1 to 64, and ellipse radii and rounded corners are from 0 to 30000. Define `PNTR_TCL_MAX_INT`, `PNTR_TCL_MAX_THICKNESS` or `PNTR_TCL_MAX_ELLIPSE` to change them.
 
 ## pntr_tcl
 
