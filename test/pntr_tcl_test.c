@@ -352,6 +352,32 @@ MODULE(pntr_tcl, {
         NEQUALS(diff, NULL);
         EQUALS(pntr_image_get_color(diff, 1, 0).value, PNTR_MAGENTA.value);
         pntr_unload_image(diff);
+        remove("pntr_tcl_test_diff.png");
+
+        // A size mismatch still saves a diff covering both images.
+        EQUALS(pntr_tcl_eval(tcl, "size 4 20; clear black; pixel 1 1 white; assert image pntr_tcl_test.png"), false);
+        STREQUALS(pntr_tcl_error(tcl), "\"pntr_tcl_test.png\" is 32x16, not 4x20");
+        diff = pntr_load_image("pntr_tcl_test_diff.png");
+        EQUALS(diff, NULL);
+        EQUALS(pntr_tcl_eval(tcl, "assert image pntr_tcl_test.png 0 pntr_tcl_test_diff.png"), false);
+        STREQUALS(pntr_tcl_error(tcl), "\"pntr_tcl_test.png\" is 32x16, not 4x20");
+        diff = pntr_load_image("pntr_tcl_test_diff.png");
+        NEQUALS(diff, NULL);
+        EQUALS(diff->width, 32);
+        EQUALS(diff->height, 20);
+        EQUALS(pntr_image_get_color(diff, 0, 0).value, PNTR_MAGENTA.value);
+        EQUALS(pntr_image_get_color(diff, 2, 2).value, PNTR_BLACK.value);
+        EQUALS(pntr_image_get_color(diff, 1, 1).value, PNTR_MAGENTA.value);
+        EQUALS(pntr_image_get_color(diff, 10, 2).value, PNTR_MAGENTA.value);
+        EQUALS(pntr_image_get_color(diff, 2, 18).value, PNTR_MAGENTA.value);
+        pntr_unload_image(diff);
+        EQUALS(pntr_tcl_eval(tcl, "ignore 10 0 1 1; assert image pntr_tcl_test.png 0 pntr_tcl_test_diff.png; ignore none"), false);
+        diff = pntr_load_image("pntr_tcl_test_diff.png");
+        NEQUALS(diff, NULL);
+        EQUALS(pntr_image_get_color(diff, 10, 0).value, pntr_new_color(0, 0, 96, 255).value);
+        pntr_unload_image(diff);
+        remove("pntr_tcl_test_diff.png");
+        EQUALS(pntr_tcl_eval(tcl, "size 32 16; clear black; pixel 0 0 blue; pixel 1 0 white"), true);
 
         // Ignored areas don't count.
         EQUALS(pntr_tcl_eval(tcl, "ignore 0 0 2 1; assert image pntr_tcl_test.png; ignore none"), true);
