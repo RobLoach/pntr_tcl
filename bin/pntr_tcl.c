@@ -88,13 +88,16 @@ int main(int argc, char* argv[]) {
     int files = 0;
     for (int i = 1; i < argc; i++) {
         if (strncmp(argv[i], "--size=", 7) == 0) {
+            // Checked as longs, as casting them first would wrap ones too big for an int.
             char* end = NULL;
-            width = (int)strtol(argv[i] + 7, &end, 10);
-            height = (end != NULL && *end == 'x') ? (int)strtol(end + 1, &end, 10) : 0;
-            if (width <= 0 || height <= 0 || end == NULL || *end != '\0') {
+            long w = strtol(argv[i] + 7, &end, 10);
+            long h = (end != NULL && *end == 'x') ? strtol(end + 1, &end, 10) : 0;
+            if (w <= 0 || h <= 0 || w > PNTR_TCL_MAX_INT || h > PNTR_TCL_MAX_INT || end == NULL || *end != '\0') {
                 fprintf(stderr, "pntr_tcl: --size must be like 200x100\n");
                 return 1;
             }
+            width = (int)w;
+            height = (int)h;
         }
         else if (strcmp(argv[i], "--update") == 0) {
             update = true;

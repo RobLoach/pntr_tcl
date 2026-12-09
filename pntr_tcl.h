@@ -109,11 +109,12 @@
  * are pntr's: black, white, raywhite, gray, lightgray, darkgray, red, maroon, orange, yellow,
  * gold, green, lime, darkgreen, skyblue, blue, darkblue, purple, violet, darkpurple, pink,
  * magenta, beige, brown, darkbrown and blank. The tolerance is how far each color channel may be
- * from the expected one. With pntr_tcl::update set, `assert image` saves the image to the file
- * rather than comparing with it, which updates reference images.
+ * from the expected one, from 0 to 255. With pntr_tcl::update set, `assert image` saves the
+ * image to the file rather than comparing with it, which updates reference images.
  *
  * Numbers are from -1000000 to 1000000, which is far beyond any image, while keeping drawing fast.
- * Thicknesses are from 1 to 64, and ellipse radii and rounded corners are from 0 to 30000.
+ * Thicknesses are from 1 to 64, ellipse radii and rounded corners are from 0 to 30000, and font
+ * sizes are from 1 to 256.
  *
  * Add your own commands to pntr_tcl::tcl with TCL_CreateCommand(), and get the pntr_tcl back
  * in them with pntr_tcl_get().
@@ -128,6 +129,7 @@
  * - PNTR_TCL_MAX_INT: The largest whole number that a command takes. Defaults to 1000000.
  * - PNTR_TCL_MAX_THICKNESS: The thickest that lines can be. Defaults to 64.
  * - PNTR_TCL_MAX_ELLIPSE: The largest radius of an ellipse or a rounded corner. Defaults to 30000.
+ * - PNTR_TCL_MAX_FONT_SIZE: The largest size of a TTF font. Defaults to 256.
  * - PNTR_TCL_PUTS(tcl, text, length): Where `puts` writes, given the pntr_tcl. Defaults to stdout,
  *   or nowhere with PNTR_NO_STDIO.
  *
@@ -164,6 +166,14 @@
      * largest a rounded rectangle's corners can be, as they're drawn a point at a time.
      */
     #define PNTR_TCL_MAX_ELLIPSE 30000
+#endif
+
+#ifndef PNTR_TCL_MAX_FONT_SIZE
+    /**
+     * The largest size of a TTF font. pntr bakes all of its characters into an image, which grows
+     * with the size squared, so larger would take a lot of memory.
+     */
+    #define PNTR_TCL_MAX_FONT_SIZE 256
 #endif
 
 #ifndef PNTR_TCL_MAX_IGNORED
@@ -871,6 +881,9 @@ static TCL_Result _pntr_tcl_font(TCL* tcl, int argc, const char* argv[], void* u
         if (ttf && argc > 2 && pntr_tcl_get_int(tcl, argv[2], &size) != TCL_OK) {
             return TCL_ERROR;
         }
+        if (ttf && (size < 1 || size > PNTR_TCL_MAX_FONT_SIZE)) {
+            return TCL_Error(tcl, "font size must be from 1 to %d", PNTR_TCL_MAX_FONT_SIZE);
+        }
 
         // A BMFont image is followed by the characters it has.
         if (!ttf && argc < 3) {
@@ -882,12 +895,12 @@ static TCL_Result _pntr_tcl_font(TCL* tcl, int argc, const char* argv[], void* u
         }
         font = ttf ? pntr_load_font_ttf(path, size) : pntr_load_font_bmf(path, argv[2]);
         if (font == NULL) {
-            if (ttf) {
-                TCL_Error(tcl, "couldn't load \"%s\", which needs PNTR_ENABLE_TTF", path);
-            }
-            else {
-                TCL_Error(tcl, "couldn't load \"%s\"", path);
-            }
+            // Without PNTR_ENABLE_TTF, TTF fonts never load, so say why.
+            const char* reason = "";
+#ifndef PNTR_ENABLE_TTF
+            reason = ttf ? ", which needs PNTR_ENABLE_TTF" : "";
+#endif
+            TCL_Error(tcl, "couldn't load \"%s\"%s", path, reason);
             pntr_unload_memory(path);
             return TCL_ERROR;
         }
@@ -1038,11 +1051,27 @@ static TCL_Result _pntr_tcl_ignore(TCL* tcl, int argc, const char* argv[], void*
     if (_pntr_tcl_args(tcl, argc, 4, 4, "ignore x y width height, or ignore none") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 4, v) != TCL_OK) {
         return TCL_ERROR;
     }
+    if (v[2] <= 0 || v[3] <= 0) {
+        return TCL_Error(tcl, "width and height must be positive");
+    }
     if (state->ignoredCount >= PNTR_TCL_MAX_IGNORED) {
         return TCL_Error(tcl, "can only ignore %d areas", PNTR_TCL_MAX_IGNORED);
     }
     pntr_rectangle area = {v[0], v[1], v[2], v[3]};
     state->ignored[state->ignoredCount++] = area;
+    return TCL_OK;
+}
+
+/**
+ * Parses how far each color channel may be from the expected one, from 0 to 255.
+ */
+static TCL_Result _pntr_tcl_tolerance(TCL* tcl, const char* text, int* tolerance) {
+    if (pntr_tcl_get_int(tcl, text, tolerance) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (*tolerance < 0 || *tolerance > 255) {
+        return TCL_Error(tcl, "tolerance must be from 0 to 255");
+    }
     return TCL_OK;
 }
 
@@ -1101,7 +1130,7 @@ static TCL_Result _pntr_tcl_compare_image(TCL* tcl, pntr_tcl* state, const char*
  */
 static TCL_Result _pntr_tcl_assert_image(TCL* tcl, int argc, const char* argv[], pntr_tcl* state) {
     int tolerance = 0;
-    if (_pntr_tcl_args(tcl, argc, 2, 4, "assert image file ?tolerance? ?diff?") != TCL_OK || (argc > 3 && pntr_tcl_get_int(tcl, argv[3], &tolerance) != TCL_OK)) {
+    if (_pntr_tcl_args(tcl, argc, 2, 4, "assert image file ?tolerance? ?diff?") != TCL_OK || (argc > 3 && _pntr_tcl_tolerance(tcl, argv[3], &tolerance) != TCL_OK)) {
         return TCL_ERROR;
     }
     char* fileName = _pntr_tcl_path(state, argv[2]);
@@ -1121,7 +1150,7 @@ static TCL_Result _pntr_tcl_assert_pixel(TCL* tcl, int argc, const char* argv[],
     int tolerance = 0;
     pntr_color expected;
     if (_pntr_tcl_args(tcl, argc, 4, 5, "assert pixel x y color ?tolerance?") != TCL_OK || _pntr_tcl_ints(tcl, argv, 2, 2, v) != TCL_OK ||
-        pntr_tcl_get_color(tcl, argv[4], &expected) != TCL_OK || (argc > 5 && pntr_tcl_get_int(tcl, argv[5], &tolerance) != TCL_OK)) {
+        pntr_tcl_get_color(tcl, argv[4], &expected) != TCL_OK || (argc > 5 && _pntr_tcl_tolerance(tcl, argv[5], &tolerance) != TCL_OK)) {
         return TCL_ERROR;
     }
     if (v[0] < 0 || v[1] < 0 || v[0] >= state->image->width || v[1] >= state->image->height) {

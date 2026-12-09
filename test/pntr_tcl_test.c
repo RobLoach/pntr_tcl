@@ -186,7 +186,11 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "font default"), true);
         EQUALS(tcl->font, NULL);
         EQUALS(pntr_tcl_eval(tcl, "font missing.ttf"), false);
-        STREQUALS(pntr_tcl_error(tcl), "couldn't load \"missing.ttf\", which needs PNTR_ENABLE_TTF");
+        STREQUALS(pntr_tcl_error(tcl), "couldn't load \"missing.ttf\"");
+        EQUALS(pntr_tcl_eval(tcl, "font resources/tuffy.ttf 0"), false);
+        STREQUALS(pntr_tcl_error(tcl), "font size must be from 1 to 256");
+        EQUALS(pntr_tcl_eval(tcl, "font resources/tuffy.ttf 257"), false);
+        STREQUALS(pntr_tcl_error(tcl), "font size must be from 1 to 256");
         EQUALS(pntr_tcl_eval(tcl, "font resources/font.png"), false);
         test_unload(tcl);
     });
@@ -220,6 +224,11 @@ MODULE(pntr_tcl, {
         STREQUALS(pntr_tcl_error(tcl), "pixel 2 3 is #ff0000ff, not white");
         EQUALS(pntr_tcl_eval(tcl, "assert pixel 40 3 white"), false);
         STREQUALS(pntr_tcl_error(tcl), "40 3 is outside of the 32x16 image");
+        EQUALS(pntr_tcl_eval(tcl, "assert pixel 2 3 white 255"), true);
+        EQUALS(pntr_tcl_eval(tcl, "assert pixel 2 3 #ff0000 -1"), false);
+        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255");
+        EQUALS(pntr_tcl_eval(tcl, "assert pixel 2 3 #ff0000 256"), false);
+        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255");
         EQUALS(pntr_tcl_eval(tcl, "assert {[size] eq \"1 2\"}"), false);
         STREQUALS(pntr_tcl_error(tcl), "assertion failed: [size] eq \"1 2\"");
         EQUALS(pntr_tcl_eval(tcl, "assert {0} {should be true}"), false);
@@ -246,6 +255,15 @@ MODULE(pntr_tcl, {
         // Ignored areas don't count.
         EQUALS(pntr_tcl_eval(tcl, "ignore 0 0 2 1; assert image pntr_tcl_test.png; ignore none"), true);
         EQUALS(tcl->ignoredCount, 0);
+        EQUALS(pntr_tcl_eval(tcl, "ignore 0 0 0 1"), false);
+        STREQUALS(pntr_tcl_error(tcl), "width and height must be positive");
+        EQUALS(pntr_tcl_eval(tcl, "ignore 0 0 2 -1"), false);
+        STREQUALS(pntr_tcl_error(tcl), "width and height must be positive");
+        EQUALS(tcl->ignoredCount, 0);
+        EQUALS(pntr_tcl_eval(tcl, "assert image pntr_tcl_test.png -1"), false);
+        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255");
+        EQUALS(pntr_tcl_eval(tcl, "assert image pntr_tcl_test.png 256"), false);
+        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255");
         EQUALS(pntr_tcl_eval(tcl, "assert image pntr_tcl_test_missing.png"), false);
         STREQUALS(pntr_tcl_error(tcl), "couldn't load \"pntr_tcl_test_missing.png\"");
 
