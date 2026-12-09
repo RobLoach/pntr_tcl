@@ -38,7 +38,23 @@ if (!pntr_tcl_eval_file(tcl, "face.tcl")) {
 pntr_unload_tcl(tcl);
 ```
 
-Add your own commands with MicroTCL's `TCL_CreateCommand()`, and get the `pntr_tcl` back in them with `pntr_tcl_get()`. Define `PNTR_TCL_PUTS(tcl, text, length)` to send what `puts` prints somewhere other than stdout. MicroTCL's memory goes through pntr's, so `PNTR_MALLOC`, `PNTR_FREE` and `PNTR_MEMCPY` apply to it.
+### C API
+
+| Function | Description |
+| --- | --- |
+| `pntr_tcl* pntr_load_tcl(pntr_image* image)` | Create an interpreter with the commands that draw on and check the image. |
+| `void pntr_unload_tcl(pntr_tcl* tcl)` | Unload an interpreter. The image is not unloaded. |
+| `bool pntr_tcl_eval(pntr_tcl* tcl, const char* script)` | Run a script. |
+| `bool pntr_tcl_eval_file(pntr_tcl* tcl, const char* fileName)` | Run a script file. Files that it uses are relative to it. |
+| `const char* pntr_tcl_error(pntr_tcl* tcl)` | Get the last error, with where it is. |
+| `pntr_tcl* pntr_tcl_get(TCL* tcl)` | Get the `pntr_tcl` from within your own command. |
+| `TCL_Result pntr_tcl_get_color(TCL* tcl, const char* text, pntr_color* color)` | Parse a color, like `red` or `#ff0000`, in your own command. |
+| `TCL_Result pntr_tcl_get_int(TCL* tcl, const char* text, int* value)` | Parse a whole number in your own command. |
+| `bool pntr_tcl_is_complete(const char* script)` | Whether a script is complete, with its braces, brackets and quotes closed, to read one a line at a time. |
+
+Add your own commands to `pntr_tcl::tcl` with MicroTCL's `TCL_CreateCommand()`, keeping their data in `pntr_tcl::userData`. Change `pntr_tcl::image` to draw on another image, `pntr_tcl::font` to change the font of `text`, and set `pntr_tcl::update` to have `assert image` update reference images.
+
+Define `PNTR_TCL_PUTS(tcl, text, length)` to send what `puts` prints somewhere other than stdout. MicroTCL's memory goes through pntr's, so `PNTR_MALLOC`, `PNTR_FREE` and `PNTR_MEMCPY` apply to it.
 
 ## Commands
 
@@ -94,8 +110,6 @@ printf 'clear red\nscreenshot red.png\n' | pntr_tcl
 ```
 
 A file stops at its first error, saying where it is. From stdin, each command runs as soon as it's complete, and replies with a line, which is its result, or `error: stdin:3: ...` without stopping, so another program can drive it. Each script, or command from stdin, can run at most `--limit` commands, 1000000 unless it says otherwise, or 0 for no limit, so that one that never ends, like `while 1 {}`, fails rather than running forever. With `--update`, `assert image` saves the image as the reference.
-
-To read a script a line at a time yourself, `pntr_tcl_is_complete()` says when it's complete, with its braces, brackets and quotes closed.
 
 ## Build
 
