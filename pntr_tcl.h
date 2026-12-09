@@ -82,7 +82,7 @@
  * | `filltriangle x1 y1 x2 y2 x3 y3 color` | Draw a filled triangle. |
  * | `polygon color ?thickness? x1 y1 x2 y2 x3 y3 ...` | Draw a polygon outline. |
  * | `fillpolygon color x1 y1 x2 y2 x3 y3 ...` | Draw a filled polygon. |
- * | `circle x y radius color` | Draw a circle outline. |
+ * | `circle x y radius color ?thickness?` | Draw a circle outline. |
  * | `fillcircle x y radius color` | Draw a filled circle. |
  * | `ellipse x y radiusX radiusY color ?thickness?` | Draw an ellipse outline. |
  * | `fillellipse x y radiusX radiusY color` | Draw a filled ellipse. |
@@ -637,10 +637,10 @@ static TCL_Result _pntr_tcl_filltriangle(TCL* tcl, int argc, const char* argv[],
 static TCL_Result _pntr_tcl_circle(TCL* tcl, int argc, const char* argv[], void* userdata) {
     int v[3], thickness;
     pntr_color color;
-    if (_pntr_tcl_shape(tcl, argc, argv, 3, false, "circle x y radius color", v, &color, &thickness) != TCL_OK) {
+    if (_pntr_tcl_shape(tcl, argc, argv, 3, true, "circle x y radius color ?thickness?", v, &color, &thickness) != TCL_OK) {
         return TCL_ERROR;
     }
-    pntr_draw_circle(((pntr_tcl*)userdata)->image, v[0], v[1], v[2], color);
+    pntr_draw_circle_thick(((pntr_tcl*)userdata)->image, v[0], v[1], v[2], thickness, color);
     return TCL_OK;
 }
 

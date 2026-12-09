@@ -133,6 +133,8 @@ MODULE(pntr_tcl, {
             "ellipse 24 20 6 4 orange\n"
             "fillroundrect 34 14 12 12 3 purple\n"
             "roundrect 48 14 12 12 3 pink\n"
+            "circle 4 29 2 skyblue\n"
+            "circle 14 29 2 skyblue 3\n"
             "gradient 48 0 16 12 black white black white\n"), true);
         EQUALS(pntr_image_get_color(tcl->image, 2, 2).value, PNTR_RED.value);
         EQUALS(pntr_image_get_color(tcl->image, 16, 0).value, PNTR_WHITE.value);
@@ -143,6 +145,11 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_image_get_color(tcl->image, 54, 14).value, PNTR_PINK.value);
         LESSER(pntr_image_get_color(tcl->image, 48, 6).rgba.r, 40);
         GREATER(pntr_image_get_color(tcl->image, 63, 6).rgba.r, 200);
+
+        // A thick circle reaches inside its ring, where a thin one doesn't.
+        EQUALS(pntr_image_get_color(tcl->image, 6, 29).value, PNTR_SKYBLUE.value);
+        NEQUALS(pntr_image_get_color(tcl->image, 5, 29).value, PNTR_SKYBLUE.value);
+        EQUALS(pntr_image_get_color(tcl->image, 15, 29).value, PNTR_SKYBLUE.value);
 
         EQUALS(pntr_tcl_eval(tcl, "polygon blue 0 0 1 1"), false);
         STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"polygon color ?thickness? x1 y1 x2 y2 x3 y3 ...\"");
