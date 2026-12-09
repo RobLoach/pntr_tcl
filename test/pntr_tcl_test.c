@@ -287,6 +287,24 @@ MODULE(pntr_tcl, {
         test_unload(tcl);
     });
 
+    IT("files relative to the script", {
+        pntr_tcl* tcl = test_tcl();
+        EQUALS(pntr_tcl_eval_file(tcl, "resources/relative/script_relative.tcl"), true);
+        pntr_image* saved = pntr_load_image("resources/relative/script_relative.png");
+        NEQUALS(saved, NULL);
+        pntr_unload_image(saved);
+        pntr_image* diff = pntr_load_image("resources/relative/script_relative_diff.png");
+        NEQUALS(diff, NULL);
+        pntr_unload_image(diff);
+
+        // Outside of a script file, they're relative to the current directory.
+        EQUALS(pntr_tcl_eval(tcl, "image resources/font.png 0 0; assert image script_relative.png"), false);
+        STREQUALS(pntr_tcl_error(tcl), "couldn't load \"script_relative.png\"");
+        remove("resources/relative/script_relative.png");
+        remove("resources/relative/script_relative_diff.png");
+        test_unload(tcl);
+    });
+
     IT("the application's own commands", {
         pntr_tcl* tcl = test_tcl();
         EQUALS(TCL_CreateCommand(tcl->tcl, "width", test_width, NULL, NULL), TCL_OK);

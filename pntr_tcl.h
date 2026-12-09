@@ -102,6 +102,9 @@
  * | `source file` | Run another script, relative to the one running. |
  * | `puts ?-nonewline? text` | Print text, through PNTR_TCL_PUTS. |
  *
+ * Files that `image`, `font`, `screenshot` and `assert image` use are relative to the script running,
+ * like with `source`, or to the current directory when no script file is running.
+ *
  * Colors are names like `red`, or hex like `#ff0000`, `#ff000080`, `#f00` and `#f008`. The names
  * are pntr's: black, white, raywhite, gray, lightgray, darkgray, red, maroon, orange, yellow,
  * gold, green, lime, darkgreen, skyblue, blue, darkblue, purple, violet, darkpurple, pink,
@@ -185,7 +188,7 @@ typedef struct pntr_tcl {
     pntr_font* font; /**< The font for the text command. When NULL, the default font is used. */
     void* userData; /**< Custom data, for the application's own commands. */
     bool update; /**< When true, `assert image` saves the image rather than comparing with it. */
-    const char* fileName; /**< The file being run, which `source` is relative to, or NULL. */
+    const char* fileName; /**< The file being run, which the files it uses are relative to, or NULL. */
     pntr_font* defaultFont; /**< The default font, once loaded for the text command. */
     pntr_font* loadedFont; /**< The font loaded by the font command, which is unloaded with the interpreter. */
     pntr_rectangle ignored[PNTR_TCL_MAX_IGNORED]; /**< The areas that `assert image` ignores. */
@@ -221,7 +224,7 @@ PNTR_API void pntr_unload_tcl(pntr_tcl* tcl);
 PNTR_API bool pntr_tcl_eval(pntr_tcl* tcl, const char* script);
 
 /**
- * Loads and evaluates a script file. Scripts that it runs with `source` are relative to it.
+ * Loads and evaluates a script file. Files that it uses, like with `source` or `image`, are relative to it.
  *
  * @param tcl The interpreter.
  * @param fileName The file to run.
@@ -812,6 +815,30 @@ static TCL_Result _pntr_tcl_textsize(TCL* tcl, int argc, const char* argv[], voi
 }
 
 /**
+ * Resolves a path relative to the directory of the file being run, like C's \#include. Free it with pntr_unload_memory().
+ */
+static char* _pntr_tcl_path(pntr_tcl* state, const char* path) {
+    bool absolute = path[0] == '/' || path[0] == '\\' || (path[0] != '\0' && path[1] == ':');
+    size_t directory = 0;
+    if (state->fileName != NULL && !absolute) {
+        for (size_t i = 0; state->fileName[i] != '\0'; i++) {
+            if (state->fileName[i] == '/' || state->fileName[i] == '\\') {
+                directory = i + 1;
+            }
+        }
+    }
+    size_t length = strlen(path);
+    char* resolved = (char*)pntr_load_memory(directory + length + 1);
+    if (resolved != NULL) {
+        if (directory > 0) {
+            memcpy(resolved, state->fileName, directory);
+        }
+        memcpy(resolved + directory, path, length + 1);
+    }
+    return resolved;
+}
+
+/**
  * Whether the file name ends with the extension, ignoring case.
  */
 static bool _pntr_tcl_has_extension(const char* fileName, const char* extension) {
@@ -839,26 +866,32 @@ static TCL_Result _pntr_tcl_font(TCL* tcl, int argc, const char* argv[], void* u
     }
     pntr_font* font = NULL;
     if (strcmp(argv[1], "default") != 0) {
-        if (_pntr_tcl_has_extension(argv[1], ".ttf")) {
-            int size = 16;
-            if (argc > 2 && pntr_tcl_get_int(tcl, argv[2], &size) != TCL_OK) {
-                return TCL_ERROR;
-            }
-            font = pntr_load_font_ttf(argv[1], size);
-            if (font == NULL) {
-                return TCL_Error(tcl, "couldn't load \"%s\", which needs PNTR_ENABLE_TTF", argv[1]);
-            }
+        bool ttf = _pntr_tcl_has_extension(argv[1], ".ttf");
+        int size = 16;
+        if (ttf && argc > 2 && pntr_tcl_get_int(tcl, argv[2], &size) != TCL_OK) {
+            return TCL_ERROR;
         }
-        else {
-            // A BMFont image, followed by the characters it has.
-            if (argc < 3) {
-                return TCL_WrongArgs(tcl, "font file characters");
-            }
-            font = pntr_load_font_bmf(argv[1], argv[2]);
-            if (font == NULL) {
-                return TCL_Error(tcl, "couldn't load \"%s\"", argv[1]);
-            }
+
+        // A BMFont image is followed by the characters it has.
+        if (!ttf && argc < 3) {
+            return TCL_WrongArgs(tcl, "font file characters");
         }
+        char* path = _pntr_tcl_path(state, argv[1]);
+        if (path == NULL) {
+            return TCL_Error(tcl, "out of memory");
+        }
+        font = ttf ? pntr_load_font_ttf(path, size) : pntr_load_font_bmf(path, argv[2]);
+        if (font == NULL) {
+            if (ttf) {
+                TCL_Error(tcl, "couldn't load \"%s\", which needs PNTR_ENABLE_TTF", path);
+            }
+            else {
+                TCL_Error(tcl, "couldn't load \"%s\"", path);
+            }
+            pntr_unload_memory(path);
+            return TCL_ERROR;
+        }
+        pntr_unload_memory(path);
     }
 
     // Replace the font the interpreter loaded before.
@@ -873,10 +906,17 @@ static TCL_Result _pntr_tcl_image(TCL* tcl, int argc, const char* argv[], void* 
     if (_pntr_tcl_args(tcl, argc, 3, 3, "image file x y") != TCL_OK || _pntr_tcl_ints(tcl, argv, 2, 2, v) != TCL_OK) {
         return TCL_ERROR;
     }
-    pntr_image* image = pntr_load_image(argv[1]);
-    if (image == NULL) {
-        return TCL_Error(tcl, "couldn't load \"%s\"", argv[1]);
+    char* path = _pntr_tcl_path((pntr_tcl*)userdata, argv[1]);
+    if (path == NULL) {
+        return TCL_Error(tcl, "out of memory");
     }
+    pntr_image* image = pntr_load_image(path);
+    if (image == NULL) {
+        TCL_Error(tcl, "couldn't load \"%s\"", path);
+        pntr_unload_memory(path);
+        return TCL_ERROR;
+    }
+    pntr_unload_memory(path);
     pntr_draw_image(((pntr_tcl*)userdata)->image, image, v[0], v[1]);
     pntr_unload_image(image);
     return TCL_OK;
@@ -922,11 +962,14 @@ static TCL_Result _pntr_tcl_screenshot(TCL* tcl, int argc, const char* argv[], v
             return TCL_Error(tcl, "couldn't scale the image");
         }
     }
-    bool saved = pntr_save_image(image, argv[1]);
+    char* path = _pntr_tcl_path(state, argv[1]);
+    bool saved = path != NULL && pntr_save_image(image, path);
     if (image != state->image) {
         pntr_unload_image(image);
     }
-    return saved ? TCL_OK : TCL_Error(tcl, "couldn't save \"%s\"", argv[1]);
+    TCL_Result result = saved ? TCL_OK : (path == NULL) ? TCL_Error(tcl, "out of memory") : TCL_Error(tcl, "couldn't save \"%s\"", path);
+    pntr_unload_memory(path);
+    return result;
 }
 
 static TCL_Result _pntr_tcl_ascii(TCL* tcl, int argc, const char* argv[], void* userdata) {
@@ -1004,15 +1047,9 @@ static TCL_Result _pntr_tcl_ignore(TCL* tcl, int argc, const char* argv[], void*
 }
 
 /**
- * assert image file ?tolerance? ?diff?
+ * Compares the image with the file, saving a diff to diffFileName unless it's NULL.
  */
-static TCL_Result _pntr_tcl_assert_image(TCL* tcl, int argc, const char* argv[], pntr_tcl* state) {
-    int tolerance = 0;
-    if (_pntr_tcl_args(tcl, argc, 2, 4, "assert image file ?tolerance? ?diff?") != TCL_OK || (argc > 3 && pntr_tcl_get_int(tcl, argv[3], &tolerance) != TCL_OK)) {
-        return TCL_ERROR;
-    }
-    const char* fileName = argv[2];
-    const char* diffFileName = (argc > 4) ? argv[4] : NULL;
+static TCL_Result _pntr_tcl_compare_image(TCL* tcl, pntr_tcl* state, const char* fileName, int tolerance, const char* diffFileName) {
     if (state->update) {
         return pntr_save_image(state->image, fileName) ? TCL_OK : TCL_Error(tcl, "couldn't save \"%s\"", fileName);
     }
@@ -1060,6 +1097,23 @@ static TCL_Result _pntr_tcl_assert_image(TCL* tcl, int argc, const char* argv[],
 }
 
 /**
+ * assert image file ?tolerance? ?diff?
+ */
+static TCL_Result _pntr_tcl_assert_image(TCL* tcl, int argc, const char* argv[], pntr_tcl* state) {
+    int tolerance = 0;
+    if (_pntr_tcl_args(tcl, argc, 2, 4, "assert image file ?tolerance? ?diff?") != TCL_OK || (argc > 3 && pntr_tcl_get_int(tcl, argv[3], &tolerance) != TCL_OK)) {
+        return TCL_ERROR;
+    }
+    char* fileName = _pntr_tcl_path(state, argv[2]);
+    char* diffFileName = (argc > 4) ? _pntr_tcl_path(state, argv[4]) : NULL;
+    TCL_Result result = (fileName == NULL || (argc > 4 && diffFileName == NULL)) ? TCL_Error(tcl, "out of memory")
+        : _pntr_tcl_compare_image(tcl, state, fileName, tolerance, diffFileName);
+    pntr_unload_memory(fileName);
+    pntr_unload_memory(diffFileName);
+    return result;
+}
+
+/**
  * assert pixel x y color ?tolerance?
  */
 static TCL_Result _pntr_tcl_assert_pixel(TCL* tcl, int argc, const char* argv[], pntr_tcl* state) {
@@ -1102,30 +1156,6 @@ static TCL_Result _pntr_tcl_assert(TCL* tcl, int argc, const char* argv[], void*
 }
 
 // Scripts
-
-/**
- * Resolves a path relative to the directory of the file being run, like C's \#include.
- */
-static char* _pntr_tcl_path(pntr_tcl* state, const char* path) {
-    bool absolute = path[0] == '/' || path[0] == '\\' || (path[0] != '\0' && path[1] == ':');
-    size_t directory = 0;
-    if (state->fileName != NULL && !absolute) {
-        for (size_t i = 0; state->fileName[i] != '\0'; i++) {
-            if (state->fileName[i] == '/' || state->fileName[i] == '\\') {
-                directory = i + 1;
-            }
-        }
-    }
-    size_t length = strlen(path);
-    char* resolved = (char*)pntr_load_memory(directory + length + 1);
-    if (resolved != NULL) {
-        if (directory > 0) {
-            memcpy(resolved, state->fileName, directory);
-        }
-        memcpy(resolved + directory, path, length + 1);
-    }
-    return resolved;
-}
 
 /**
  * Sets the error to say which file and line it's on, unless it already does, from a `source`.
