@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>pntr_tcl sandbox</title>
+    <meta name="description" content="Draw on an image with Tcl scripts, in the browser, with pntr_tcl.">
+    <link rel="stylesheet" href="pico.min.css">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header class="container">
+        <nav>
+            <ul>
+                <li><strong>pntr_tcl sandbox</strong></li>
+            </ul>
+            <ul>
+                <li><a href="https://github.com/robloach/pntr_tcl#commands">Commands</a></li>
+                <li><a href="https://github.com/robloach/pntr_tcl">GitHub</a></li>
+            </ul>
+        </nav>
+    </header>
+    <main class="container">
+        <div class="grid">
+            <section>
+                <label for="sample">Sample
+                    <select id="sample"></select>
+                </label>
+                <label for="script">Script
+                    <textarea id="script" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+                </label>
+                <div role="group">
+                    <button id="run" disabled>Run</button>
+                    <button id="download" class="secondary" disabled>Download PNG</button>
+                </div>
+                <small>Ctrl+Enter, or Cmd+Enter, runs it. The link to this page has the script in it, to share.</small>
+                <pre id="output" aria-live="polite">Loading...</pre>
+            </section>
+            <section>
+                <div class="grid size">
+                    <label for="width">Width
+                        <input type="number" id="width" min="1" max="4096" value="256">
+                    </label>
+                    <label for="height">Height
+                        <input type="number" id="height" min="1" max="4096" value="256">
+                    </label>
+                </div>
+                <canvas id="canvas" width="256" height="256"></canvas>
+            </section>
+        </div>
+    </main>
+    <footer class="container">
+        <small>Draws with <a href="https://github.com/robloach/pntr_tcl">pntr_tcl</a>, <a href="https://github.com/robloach/pntr">pntr</a> and <a href="https://github.com/RobLoach/MicroTCL">MicroTCL</a>.</small>
+    </footer>
+    <script src="app.js"></script>
+</body>
+</html>
