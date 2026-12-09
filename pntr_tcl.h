@@ -116,6 +116,9 @@
  * Thicknesses are from 1 to 64, ellipse radii and rounded corners are from 0 to 30000, and font
  * sizes are from 1 to 256.
  *
+ * For a script that isn't in a file, pntr_tcl_eval() runs it, and pntr_tcl_eval_named() runs it
+ * as if it were a file, so errors say where they are in it, and the files it uses are relative to it.
+ *
  * Add your own commands to pntr_tcl::tcl with TCL_CreateCommand(), and get the pntr_tcl back
  * in them with pntr_tcl_get().
  *
@@ -232,6 +235,18 @@ PNTR_API void pntr_unload_tcl(pntr_tcl* tcl);
  * @return True on success. On failure, pntr_tcl_error() says what failed, and where.
  */
 PNTR_API bool pntr_tcl_eval(pntr_tcl* tcl, const char* script);
+
+/**
+ * Evaluates a script as if it were the given file, without reading it. Errors say where they are in it, like
+ * `sandbox.tcl:3: ...`, and files that it uses, like with `source` or `image`, are relative to it.
+ *
+ * @param tcl The interpreter.
+ * @param script The script.
+ * @param fileName The file that the script is as if it were, or NULL to evaluate it like pntr_tcl_eval().
+ *
+ * @return True on success. On failure, pntr_tcl_error() says what failed, and where.
+ */
+PNTR_API bool pntr_tcl_eval_named(pntr_tcl* tcl, const char* script, const char* fileName);
 
 /**
  * Loads and evaluates a script file. Files that it uses, like with `source` or `image`, are relative to it.
@@ -1219,16 +1234,12 @@ static void _pntr_tcl_locate(pntr_tcl* state, const char* fileName) {
 }
 
 /**
- * Runs a file, with sources within it relative to it.
+ * Runs a script as if it were the file, with sources within it relative to it.
  */
-static TCL_Result _pntr_tcl_run_file(pntr_tcl* state, const char* fileName) {
-    const char* text = pntr_load_file_text(fileName);
-    if (text == NULL) {
-        return TCL_Error(state->tcl, "couldn't read file \"%s\"", fileName);
-    }
+static TCL_Result _pntr_tcl_run(pntr_tcl* state, const char* script, const char* fileName) {
     const char* previous = state->fileName;
     state->fileName = fileName;
-    TCL_Result result = TCL_Eval(state->tcl, text);
+    TCL_Result result = TCL_Eval(state->tcl, script);
     if (result == TCL_RETURN) {
         result = TCL_OK;
     }
@@ -1237,6 +1248,18 @@ static TCL_Result _pntr_tcl_run_file(pntr_tcl* state, const char* fileName) {
         _pntr_tcl_locate(state, fileName);
     }
     state->fileName = previous;
+    return result;
+}
+
+/**
+ * Runs a file, with sources within it relative to it.
+ */
+static TCL_Result _pntr_tcl_run_file(pntr_tcl* state, const char* fileName) {
+    const char* text = pntr_load_file_text(fileName);
+    if (text == NULL) {
+        return TCL_Error(state->tcl, "couldn't read file \"%s\"", fileName);
+    }
+    TCL_Result result = _pntr_tcl_run(state, text, fileName);
     pntr_unload_file_text(text);
     return result;
 }
@@ -1356,6 +1379,16 @@ PNTR_API bool pntr_tcl_eval(pntr_tcl* tcl, const char* script) {
         }
     }
     return _pntr_tcl_finish(tcl, result);
+}
+
+PNTR_API bool pntr_tcl_eval_named(pntr_tcl* tcl, const char* script, const char* fileName) {
+    if (fileName == NULL) {
+        return pntr_tcl_eval(tcl, script);
+    }
+    if (tcl == NULL || script == NULL) {
+        return false;
+    }
+    return _pntr_tcl_finish(tcl, _pntr_tcl_run(tcl, script, fileName));
 }
 
 PNTR_API bool pntr_tcl_eval_file(pntr_tcl* tcl, const char* fileName) {
