@@ -118,7 +118,7 @@ pntr_tcl --size=200x200 face.tcl
 printf 'clear red\nscreenshot red.png\n' | pntr_tcl
 ```
 
-A file stops at its first error, saying where it is. From stdin, each command runs as soon as it's complete, and replies with a line, which is its result, or `error: stdin:3: ...` without stopping, so another program can drive it. Each script, or command from stdin, can run at most `--limit` commands, 1000000 unless it says otherwise, or 0 for no limit, so that one that never ends, like `while 1 {}`, fails rather than running forever. With `--update`, `assert image` saves the image as the reference.
+A file stops at its first error, saying where it is. From stdin, each command runs as soon as it's complete, and replies with a line, which is its result, or `error: stdin:3: ...` without stopping, so another program can drive it. A command left unfinished at the end is an error too, as is an option that isn't known. Each script, or command from stdin, can run at most `--limit` commands, 1000000 unless it says otherwise, or 0 for no limit, so that one that never ends, like `while 1 {}`, fails rather than running forever. With `--update`, `assert image` saves the image as the reference.
 
 ## Build
 
