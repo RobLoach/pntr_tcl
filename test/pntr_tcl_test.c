@@ -211,6 +211,107 @@ MODULE(pntr_tcl, {
         test_unload(tcl);
     });
 
+    IT("flip", {
+        pntr_tcl* tcl = test_tcl();
+        pntr_image* image = tcl->image;
+        EQUALS(pntr_tcl_eval(tcl, "pixel 0 0 red; pixel 1 0 blue; flip; assert pixel 31 0 red; assert pixel 30 0 blue; assert pixel 0 0 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "flip vertical; assert pixel 31 15 red; assert pixel 31 0 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "flip both; assert pixel 0 0 red; assert pixel 1 0 blue; flip horizontal; assert pixel 31 0 red; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "32 16");
+        EQUALS(tcl->image, image);
+        EQUALS(pntr_tcl_eval(tcl, "flip diagonal"), false);
+        STREQUALS(pntr_tcl_error(tcl), "expected horizontal, vertical or both but got \"diagonal\"");
+        EQUALS(pntr_tcl_eval(tcl, "flip both both"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"flip ?horizontal|vertical|both?\"");
+        test_unload(tcl);
+    });
+
+    IT("rotate", {
+        pntr_tcl* tcl = test_tcl();
+        pntr_image* image = tcl->image;
+
+        // A quarter turn clockwise swaps the width and height, taking the top left to the top right.
+        EQUALS(pntr_tcl_eval(tcl, "pixel 0 0 red; pixel 1 0 blue; rotate 90; assert pixel 15 0 red; assert pixel 15 1 blue; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "16 32");
+        EQUALS(pntr_tcl_eval(tcl, "rotate -90; assert pixel 0 0 red; assert pixel 1 0 blue; rotate 180 smooth; assert pixel 31 15 red; assert pixel 30 15 blue; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "32 16");
+        EQUALS(pntr_tcl_eval(tcl, "rotate 360; assert pixel 31 15 red; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "32 16");
+
+        // Other angles grow the canvas to fit, with blank corners.
+        EQUALS(pntr_tcl_eval(tcl, "rotate 45; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "34 34");
+        EQUALS(pntr_tcl_eval(tcl, "assert pixel 0 0 blank; assert pixel 17 17 black"), true);
+        EQUALS(tcl->image, image);
+
+        EQUALS(pntr_tcl_eval(tcl, "rotate"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"rotate degrees ?smooth?\"");
+        EQUALS(pntr_tcl_eval(tcl, "rotate left"), false);
+        STREQUALS(pntr_tcl_error(tcl), "expected floating-point number but got \"left\"");
+        EQUALS(pntr_tcl_eval(tcl, "rotate 90 blurry"), false);
+        STREQUALS(pntr_tcl_error(tcl), "expected smooth but got \"blurry\"");
+        EQUALS(pntr_tcl_eval(tcl, "rotate 1000001"), false);
+        STREQUALS(pntr_tcl_error(tcl), "degrees must be from -1000000 to 1000000");
+        test_unload(tcl);
+    });
+
+    IT("scale", {
+        pntr_tcl* tcl = test_tcl();
+        pntr_image* image = tcl->image;
+
+        // Nearest neighbor by default, so each pixel becomes a sharp block.
+        EQUALS(pntr_tcl_eval(tcl, "pixel 0 0 red; pixel 31 15 blue; scale 2; assert pixel 1 1 red; assert pixel 2 2 black; assert pixel 62 30 blue; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "64 32");
+        EQUALS(pntr_tcl_eval(tcl, "scale 0.5; assert pixel 0 0 red; assert pixel 31 15 blue; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "32 16");
+        EQUALS(pntr_tcl_eval(tcl, "scale 64 8; assert pixel 1 0 red; assert pixel 2 0 black; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "64 8");
+
+        // Smooth blends neighboring pixels.
+        EQUALS(pntr_tcl_eval(tcl, "clear black; fillrect 0 0 32 8 white; scale 128 8 smooth; assert pixel 62 0 white; assert pixel 63 0 #808080 2; assert pixel 64 0 black; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "128 8");
+        EQUALS(pntr_tcl_eval(tcl, "scale 0.5 smooth; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "64 4");
+        EQUALS(tcl->image, image);
+
+        EQUALS(pntr_tcl_eval(tcl, "scale"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"scale factor ?smooth?, or scale width height ?smooth?\"");
+        EQUALS(pntr_tcl_eval(tcl, "scale smooth"), false);
+        STREQUALS(pntr_tcl_error(tcl), "expected floating-point number but got \"smooth\"");
+        EQUALS(pntr_tcl_eval(tcl, "scale 0"), false);
+        STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1000000");
+        EQUALS(pntr_tcl_eval(tcl, "scale 0.01"), false);
+        STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1000000");
+        EQUALS(pntr_tcl_eval(tcl, "scale 100000"), false);
+        STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1000000");
+        EQUALS(pntr_tcl_eval(tcl, "scale 0 4"), false);
+        STREQUALS(pntr_tcl_error(tcl), "width and height must be positive");
+        EQUALS(pntr_tcl_eval(tcl, "scale 4 x"), false);
+        STREQUALS(pntr_tcl_error(tcl), "expected integer but got \"x\"");
+        EQUALS(pntr_tcl_eval(tcl, "size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "64 4");
+        test_unload(tcl);
+    });
+
+    IT("crop", {
+        pntr_tcl* tcl = test_tcl();
+        pntr_image* image = tcl->image;
+        EQUALS(pntr_tcl_eval(tcl, "pixel 5 3 red; pixel 14 6 blue; crop 5 3 10 4; assert pixel 0 0 red; assert pixel 9 3 blue; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "10 4");
+        EQUALS(tcl->image, image);
+        EQUALS(pntr_tcl_eval(tcl, "crop 0 0 11 4"), false);
+        STREQUALS(pntr_tcl_error(tcl), "0 0 11 4 is outside of the 10x4 image");
+        EQUALS(pntr_tcl_eval(tcl, "crop -1 0 2 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "-1 0 2 2 is outside of the 10x4 image");
+        EQUALS(pntr_tcl_eval(tcl, "crop 0 0 0 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "width and height must be positive");
+        EQUALS(pntr_tcl_eval(tcl, "crop 0 0 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"crop x y width height\"");
+        EQUALS(pntr_tcl_eval(tcl, "crop 0 0 10 4; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "10 4");
+        test_unload(tcl);
+    });
+
     IT("assert", {
         pntr_tcl* tcl = test_tcl();
         EQUALS(pntr_tcl_eval(tcl, "pixel 2 3 #ff0000; assert pixel 2 3 #ff0000; assert pixel 2 3 #fe0101 1; assert {1 + 1 == 2}"), true);

@@ -93,6 +93,10 @@
  * | `font file ?size?`, `font file characters`, `font default` | Use a TTF font, a BMFont image with its characters, or the default font. |
  * | `image file x y` | Draw an image file. |
  * | `size ?width height ?color??` | Get the image's size as "width height", or resize the canvas, keeping the image at the top left. |
+ * | `flip ?direction?` | Mirror the image, `horizontal` by default, `vertical` or `both`. |
+ * | `rotate degrees ?smooth?` | Rotate the image clockwise, growing the canvas to fit it with blank corners, or swapping its width and height for a quarter turn. |
+ * | `scale factor ?smooth?`, `scale width height ?smooth?` | Stretch the image by a factor, like `2` or `0.5`, or to a size. |
+ * | `crop x y width height` | Cut the image down to an area within it. |
  * | `screenshot file ?scale?` | Save the image, optionally scaled up. |
  * | `ascii ?columns?` | Get the image as ASCII art. |
  * | `assert expression ?message?` | Fail unless the expression is true. |
@@ -104,6 +108,9 @@
  *
  * Files that `image`, `font`, `screenshot` and `assert image` use are relative to the script running,
  * like with `source`, or to the current directory when no script file is running.
+ *
+ * `rotate` and `scale` keep pixels sharp, for pixel art, unless they're `smooth`. The commands that change
+ * the image's size, `size`, `rotate`, `scale` and `crop`, change it in place, so pntr_tcl::image stays the same pointer.
  *
  * Colors are names like `red`, or hex like `#ff0000`, `#ff000080`, `#f00` and `#f008`. The names
  * are pntr's: black, white, raywhite, gray, lightgray, darkgray, red, maroon, orange, yellow,
@@ -974,6 +981,123 @@ static TCL_Result _pntr_tcl_size(TCL* tcl, int argc, const char* argv[], void* u
     return TCL_OK;
 }
 
+/**
+ * Replaces the image's pixels with the transformed ones, which are unloaded. The canvas is resized in place,
+ * like with `size`, so the image stays the same pointer, which the application owns.
+ */
+static TCL_Result _pntr_tcl_adopt(TCL* tcl, pntr_tcl* state, pntr_image* transformed) {
+    if (transformed == NULL) {
+        return TCL_Error(tcl, "couldn't transform the image");
+    }
+    if (!pntr_image_resize_canvas(state->image, transformed->width, transformed->height, 0, 0, PNTR_BLANK)) {
+        TCL_Error(tcl, "couldn't resize to %dx%d", transformed->width, transformed->height);
+        pntr_unload_image(transformed);
+        return TCL_ERROR;
+    }
+    // Copied rather than drawn, so transparent pixels stay as they are rather than being blended.
+    for (int y = 0; y < transformed->height; y++) {
+        memcpy(&PNTR_PIXEL(state->image, 0, y), &PNTR_PIXEL(transformed, 0, y), (size_t)transformed->width * sizeof(pntr_color));
+    }
+    pntr_unload_image(transformed);
+    return TCL_OK;
+}
+
+/**
+ * Parses the optional filter of `rotate` and `scale`: nearest neighbor, which keeps pixel art crisp, unless it's smooth.
+ */
+static TCL_Result _pntr_tcl_filter(TCL* tcl, const char* text, pntr_filter* filter) {
+    if (strcmp(text, "smooth") != 0) {
+        return TCL_Error(tcl, "expected smooth but got \"%s\"", text);
+    }
+    *filter = PNTR_FILTER_BILINEAR;
+    return TCL_OK;
+}
+
+static TCL_Result _pntr_tcl_flip(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    if (_pntr_tcl_args(tcl, argc, 0, 1, "flip ?horizontal|vertical|both?") != TCL_OK) {
+        return TCL_ERROR;
+    }
+    const char* direction = (argc > 1) ? argv[1] : "horizontal";
+    bool both = strcmp(direction, "both") == 0;
+    bool horizontal = both || strcmp(direction, "horizontal") == 0;
+    bool vertical = both || strcmp(direction, "vertical") == 0;
+    if (!horizontal && !vertical) {
+        return TCL_Error(tcl, "expected horizontal, vertical or both but got \"%s\"", direction);
+    }
+    pntr_image_flip(((pntr_tcl*)userdata)->image, horizontal, vertical);
+    return TCL_OK;
+}
+
+static TCL_Result _pntr_tcl_rotate(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    pntr_tcl* state = (pntr_tcl*)userdata;
+    float degrees = 0.0f;
+    pntr_filter filter = PNTR_FILTER_NEARESTNEIGHBOR;
+    if (_pntr_tcl_args(tcl, argc, 1, 2, "rotate degrees ?smooth?") != TCL_OK || TCL_ParseFloat(tcl, argv[1], &degrees) != TCL_OK ||
+        (argc > 2 && _pntr_tcl_filter(tcl, argv[2], &filter) != TCL_OK)) {
+        return TCL_ERROR;
+    }
+    if (!(degrees >= -(float)PNTR_TCL_MAX_INT && degrees <= (float)PNTR_TCL_MAX_INT)) {
+        return TCL_Error(tcl, "degrees must be from -%d to %d", PNTR_TCL_MAX_INT, PNTR_TCL_MAX_INT);
+    }
+    // Clockwise, like `arc`. pntr_image_rotate() says it turns clockwise, though positive degrees turn counterclockwise.
+    return _pntr_tcl_adopt(tcl, state, pntr_image_rotate(state->image, -degrees, filter));
+}
+
+static TCL_Result _pntr_tcl_scale(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    pntr_tcl* state = (pntr_tcl*)userdata;
+    pntr_filter filter = PNTR_FILTER_NEARESTNEIGHBOR;
+    if (argc > 2 && strcmp(argv[argc - 1], "smooth") == 0) {
+        filter = PNTR_FILTER_BILINEAR;
+        argc--;
+    }
+    if (_pntr_tcl_args(tcl, argc, 1, 2, "scale factor ?smooth?, or scale width height ?smooth?") != TCL_OK) {
+        return TCL_ERROR;
+    }
+
+    // A factor scales both sides, rounding down like pntr_image_scale().
+    int v[2];
+    if (argc == 2) {
+        float factor = 0.0f;
+        if (TCL_ParseFloat(tcl, argv[1], &factor) != TCL_OK) {
+            return TCL_ERROR;
+        }
+        double width = (double)state->image->width * (double)factor;
+        double height = (double)state->image->height * (double)factor;
+        if (!(width >= 1.0 && height >= 1.0 && width < (double)PNTR_TCL_MAX_INT + 1.0 && height < (double)PNTR_TCL_MAX_INT + 1.0)) {
+            return TCL_Error(tcl, "the scaled width and height must be from 1 to %d", PNTR_TCL_MAX_INT);
+        }
+        v[0] = (int)width;
+        v[1] = (int)height;
+    }
+    else if (_pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (v[0] <= 0 || v[1] <= 0) {
+        return TCL_Error(tcl, "width and height must be positive");
+    }
+    return _pntr_tcl_adopt(tcl, state, pntr_image_resize(state->image, v[0], v[1], filter));
+}
+
+static TCL_Result _pntr_tcl_crop(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    pntr_tcl* state = (pntr_tcl*)userdata;
+    int v[4];
+    if (_pntr_tcl_args(tcl, argc, 4, 4, "crop x y width height") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 4, v) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (v[2] <= 0 || v[3] <= 0) {
+        return TCL_Error(tcl, "width and height must be positive");
+    }
+    if (v[0] < 0 || v[1] < 0 || v[0] + v[2] > state->image->width || v[1] + v[3] > state->image->height) {
+        return TCL_Error(tcl, "%d %d %d %d is outside of the %dx%d image", v[0], v[1], v[2], v[3], state->image->width, state->image->height);
+    }
+
+    // Cropped in place, so the image stays the same pointer.
+    if (!pntr_image_crop(state->image, v[0], v[1], v[2], v[3])) {
+        return TCL_Error(tcl, "couldn't crop to %dx%d", v[2], v[3]);
+    }
+    return TCL_OK;
+}
+
 static TCL_Result _pntr_tcl_screenshot(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
     int scale = 1;
@@ -1323,6 +1447,10 @@ PNTR_API pntr_tcl* pntr_load_tcl(pntr_image* image) {
         {"font", _pntr_tcl_font},
         {"image", _pntr_tcl_image},
         {"size", _pntr_tcl_size},
+        {"flip", _pntr_tcl_flip},
+        {"rotate", _pntr_tcl_rotate},
+        {"scale", _pntr_tcl_scale},
+        {"crop", _pntr_tcl_crop},
         {"screenshot", _pntr_tcl_screenshot},
         {"ascii", _pntr_tcl_ascii},
         {"assert", _pntr_tcl_assert},
