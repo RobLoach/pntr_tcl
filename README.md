@@ -52,7 +52,7 @@ pntr_unload_tcl(tcl);
 | `TCL_Result pntr_tcl_get_int(TCL* tcl, const char* text, int* value)` | Parse a whole number in your own command. |
 | `bool pntr_tcl_is_complete(const char* script)` | Whether a script is complete, with its braces, brackets and quotes closed, to read one a line at a time. |
 
-Add your own commands to `pntr_tcl::tcl` with MicroTCL's `TCL_CreateCommand()`, keeping their data in `pntr_tcl::userData`. Change `pntr_tcl::image` to draw on another image, `pntr_tcl::font` to change the font of `text`, and set `pntr_tcl::update` to have `assert image` update reference images.
+Add your own commands to `pntr_tcl::tcl` with MicroTCL's `TCL_CreateCommand()`, keeping their data in `pntr_tcl::userData`. The commands that change the image's size, `size`, `rotate`, `scale` and `crop`, change it in place, so `pntr_tcl::image` stays the same pointer. Change `pntr_tcl::image` to draw on another image, `pntr_tcl::font` to change the font of `text`, and set `pntr_tcl::update` to have `assert image` update reference images.
 
 Define `PNTR_TCL_PUTS(tcl, text, length)` to send what `puts` prints somewhere other than stdout. MicroTCL's memory goes through pntr's, so `PNTR_MALLOC`, `PNTR_FREE` and `PNTR_MEMCPY` apply to it.
 
@@ -85,6 +85,10 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 | `font file ?size?`, `font file characters`, `font default` | Use a TTF font, a BMFont image with its characters, or the default font. |
 | `image file x y` | Draw an image file. |
 | `size ?width height ?color??` | Get the image's size as "width height", or resize the canvas, keeping the image at the top left. |
+| `flip ?direction?` | Mirror the image, `horizontal` by default, `vertical` or `both`. |
+| `rotate degrees ?smooth?` | Rotate the image clockwise, growing the canvas to fit it with blank corners, or swapping its width and height for a quarter turn. |
+| `scale factor ?smooth?`, `scale width height ?smooth?` | Stretch the image by a factor, like `2` or `0.5`, or to a size. |
+| `crop x y width height` | Cut the image down to an area within it. |
 | `screenshot file ?scale?` | Save the image, optionally scaled up. |
 | `ascii ?columns?` | Get the image as ASCII art. |
 | `assert expression ?message?` | Fail unless the expression is true. |
@@ -95,6 +99,8 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 | `puts ?-nonewline? text` | Print text, through PNTR_TCL_PUTS. |
 
 Files that `image`, `font`, `screenshot` and `assert image` use are relative to the script running, like with `source`, or to the current directory when no script file is running.
+
+`rotate` and `scale` keep pixels sharp, for pixel art, unless they're `smooth`.
 
 Colors are names like `red`, or hex like `#ff0000`, `#ff000080`, `#f00` and `#f008`. The names are pntr's: black, white, raywhite, gray, lightgray, darkgray, red, maroon, orange, yellow, gold, green, lime, darkgreen, skyblue, blue, darkblue, purple, violet, darkpurple, pink, magenta, beige, brown, darkbrown and blank. The tolerance is how far each color channel may be from the expected one, from 0 to 255. With `pntr_tcl::update` set, `assert image` saves the image to the file rather than comparing with it, which updates reference images.
 
