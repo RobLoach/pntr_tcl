@@ -1,0 +1,28 @@
+#script {
+    font-family: var(--pico-font-family-monospace, monospace);
+    font-size: 0.875rem;
+    min-height: 20rem;
+    tab-size: 4;
+    white-space: pre;
+}
+
+#output {
+    min-height: 3rem;
+    max-height: 16rem;
+    overflow: auto;
+    padding: var(--pico-spacing);
+    white-space: pre-wrap;
+}
+
+#output.error {
+    color: var(--pico-del-color, #c62828);
+}
+
+/* The image, scaled up to fit, with its pixels kept sharp, over a checkerboard for transparency. */
+#canvas {
+    width: 100%;
+    max-height: 80vh;
+    object-fit: contain;
+    image-rendering: pixelated;
+    background: repeating-conic-gradient(#ccc 0% 25%, #fff 0% 50%) 0 0 / 16px 16px;
+}

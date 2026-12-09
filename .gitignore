@@ -1,2 +1,6 @@
 build/
 /test/pntr_tcl_test*.png
+/examples/pntr_tcl_web/build/
+/examples/pntr_tcl_web/dist/
+/examples/pntr_tcl_web/node_modules/
+package-lock.json

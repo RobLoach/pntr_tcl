@@ -1,0 +1,17 @@
+{
+  "name": "pntr_tcl_web",
+  "private": true,
+  "description": "pntr_tcl sandbox: run Tcl scripts that draw on an image, in the browser",
+  "license": "Zlib",
+  "scripts": {
+    "build": "sh build.sh",
+    "start": "python3 -m http.server -d dist 8080",
+    "deploy": "gh-pages -d dist"
+  },
+  "dependencies": {
+    "pico-reloaded": "github:jtarleton/pico-reloaded#v3.0.0-alpha.1"
+  },
+  "devDependencies": {
+    "gh-pages": "^6.3.0"
+  }
+}
