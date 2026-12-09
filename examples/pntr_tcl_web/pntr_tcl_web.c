@@ -1,14 +1,13 @@
 /**
  * pntr_tcl_web: Runs Tcl scripts that draw on an image, for the pntr_tcl sandbox in the browser.
  *
- * Each run writes the script to sandbox.tcl, in the samples directory, and runs it on a fresh
- * image, so that errors say where they are, like "sandbox.tcl:3: ...", and the samples' files,
- * like the font, are found. After it, the image's pixels, what puts printed and the error, if
- * any, stay around for JavaScript to read, until the next run.
+ * Each run runs the script on a fresh image, as if it were sandbox.tcl in the samples directory,
+ * so that errors say where they are, like "sandbox.tcl:3: ...", and the samples' files, like the
+ * font, are found. After it, the image's pixels, what puts printed and the error, if any, stay
+ * around for JavaScript to read, until the next run.
  *
  *     pntr_tcl_web_run("clear red\nputs [size]", 256, 256);
  */
-#include <stdio.h> // fopen(), fwrite()
 #include <stdlib.h> // realloc(), free()
 #include <string.h> // strlen(), memcpy()
 #include <unistd.h> // chdir()
@@ -93,16 +92,6 @@ EMSCRIPTEN_KEEPALIVE int pntr_tcl_web_run(const char* script, int width, int hei
         pntr_tcl_web_set_error("the size must be from 1x1 to 4096x4096");
         return 0;
     }
-    FILE* file = fopen("sandbox.tcl", "wb");
-    if (file == NULL || fwrite(script, 1, strlen(script), file) != strlen(script)) {
-        if (file != NULL) {
-            fclose(file);
-        }
-        pntr_tcl_web_set_error("couldn't write sandbox.tcl");
-        return 0;
-    }
-    fclose(file);
-
     pntr_tcl_web_image = pntr_gen_image_color(width, height, PNTR_BLANK);
     pntr_tcl* tcl = (pntr_tcl_web_image != NULL) ? pntr_load_tcl(pntr_tcl_web_image) : NULL;
     if (tcl == NULL) {
@@ -115,7 +104,7 @@ EMSCRIPTEN_KEEPALIVE int pntr_tcl_web_run(const char* script, int width, int hei
     TCL_SetDepthLimit(tcl->tcl, 200);
     TCL_SetStringLimit(tcl->tcl, 16 * 1024 * 1024);
 
-    bool succeeded = pntr_tcl_eval_file(tcl, "sandbox.tcl");
+    bool succeeded = pntr_tcl_eval_named(tcl, script, "sandbox.tcl");
     if (!succeeded) {
         pntr_tcl_web_set_error(pntr_tcl_error(tcl));
     }

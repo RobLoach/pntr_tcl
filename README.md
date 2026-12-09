@@ -38,6 +38,8 @@ if (!pntr_tcl_eval_file(tcl, "face.tcl")) {
 pntr_unload_tcl(tcl);
 ```
 
+For a script that isn't in a file, `pntr_tcl_eval(tcl, script)` runs it, and `pntr_tcl_eval_named(tcl, script, "sandbox.tcl")` runs it as if it were that file, so errors say `sandbox.tcl:3: ...`, and the files it uses are relative to it.
+
 Add your own commands with MicroTCL's `TCL_CreateCommand()`, and get the `pntr_tcl` back in them with `pntr_tcl_get()`. Define `PNTR_TCL_PUTS(tcl, text, length)` to send what `puts` prints somewhere other than stdout. MicroTCL's memory goes through pntr's, so `PNTR_MALLOC`, `PNTR_FREE` and `PNTR_MEMCPY` apply to it.
 
 ## Commands

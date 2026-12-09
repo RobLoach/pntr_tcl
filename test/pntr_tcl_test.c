@@ -305,6 +305,38 @@ MODULE(pntr_tcl, {
         test_unload(tcl);
     });
 
+    IT("pntr_tcl_eval_named()", {
+        pntr_tcl* tcl = test_tcl();
+        EQUALS(pntr_tcl_eval_named(NULL, "clear red", "sandbox.tcl"), false);
+        EQUALS(pntr_tcl_eval_named(tcl, NULL, "sandbox.tcl"), false);
+
+        // Errors say where they are in the script, by its name, even on its first line.
+        EQUALS(pntr_tcl_eval_named(tcl, "nope", "sandbox.tcl"), false);
+        STREQUALS(pntr_tcl_error(tcl), "sandbox.tcl:1: invalid command name \"nope\"");
+        EQUALS(pntr_tcl_eval_named(tcl, "set a 1\n\nnope", "sandbox.tcl"), false);
+        STREQUALS(pntr_tcl_error(tcl), "sandbox.tcl:3: invalid command name \"nope\"");
+        EQUALS(tcl->fileName, NULL);
+        EQUALS(pntr_tcl_eval_named(tcl, "set x [expr {6 * 7}]", "sandbox.tcl"), true);
+        STREQUALS(pntr_tcl_error(tcl), "42");
+
+        // Sources are relative to the script's directory, and their errors say where they are in them.
+        EQUALS(pntr_tcl_eval_named(tcl, "clear black\nsource script_included.tcl", "resources/sandbox.tcl"), true);
+        EQUALS(pntr_image_get_color(tcl->image, 1, 1).value, PNTR_RED.value);
+        EQUALS(pntr_tcl_eval_named(tcl, "set a 1\nsource script_error.tcl", "resources/sandbox.tcl"), false);
+        STREQUALS(pntr_tcl_error(tcl), "resources/script_error.tcl:3: invalid command name \"nope\"");
+        EQUALS(pntr_tcl_eval_named(tcl, "source missing.tcl", "resources/sandbox.tcl"), false);
+        STREQUALS(pntr_tcl_error(tcl), "resources/sandbox.tcl:1: couldn't read file \"resources/missing.tcl\"");
+        EQUALS(tcl->fileName, NULL);
+
+        // Without a name, it's like pntr_tcl_eval().
+        EQUALS(pntr_tcl_eval_named(tcl, "nope", NULL), false);
+        STREQUALS(pntr_tcl_error(tcl), "invalid command name \"nope\"");
+        EQUALS(pntr_tcl_eval_named(tcl, "set a 1\nnope", NULL), false);
+        STREQUALS(pntr_tcl_error(tcl), "line 2: invalid command name \"nope\"");
+        EQUALS(pntr_tcl_eval_named(tcl, "source resources/script_included.tcl", NULL), true);
+        test_unload(tcl);
+    });
+
     IT("files relative to the script", {
         pntr_tcl* tcl = test_tcl();
         EQUALS(pntr_tcl_eval_file(tcl, "resources/relative/script_relative.tcl"), true);
