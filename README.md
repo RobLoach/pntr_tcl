@@ -17,6 +17,8 @@ screenshot face.png
 
 ![face.png](examples/face.png)
 
+Try it in the [sandbox](https://robloach.github.io/pntr_tcl/), which runs scripts in the browser, from [examples/pntr_tcl_web](examples/pntr_tcl_web).
+
 ## Usage
 
 Include [pntr.h](https://github.com/robloach/pntr) first, then [pntr_tcl.h](pntr_tcl.h). In one source file, define `PNTR_TCL_IMPLEMENTATION` before including it, which also adds MicroTCL's implementation from [external/MicroTCL.h](external/MicroTCL.h).

@@ -21,6 +21,14 @@ if (PNTR_TCL_BUILD_CLI)
     file(COPY ${PROJECT_SOURCE_DIR}/examples/face.png DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/resources)
     add_test(NAME pntr_tcl_face COMMAND pntr_tcl_cli --size=200x200 examples/face.tcl resources/face_check.tcl WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
+    # The sandbox's samples still run, with the font they use next to them, like in the sandbox.
+    file(GLOB PNTR_TCL_WEB_SAMPLES ${PROJECT_SOURCE_DIR}/examples/pntr_tcl_web/samples/*.tcl)
+    file(COPY ${PNTR_TCL_WEB_SAMPLES} ${CMAKE_CURRENT_SOURCE_DIR}/resources/tuffy.ttf DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/web_samples)
+    foreach(sample ${PNTR_TCL_WEB_SAMPLES})
+        get_filename_component(name ${sample} NAME_WE)
+        add_test(NAME pntr_tcl_web_${name} COMMAND pntr_tcl_cli web_samples/${name}.tcl WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    endforeach()
+
     add_test(NAME pntr_tcl_cli COMMAND pntr_tcl_cli --size=20x10 resources/script_cli.tcl WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
     # A size too big for an int fails, rather than wrapping around.
