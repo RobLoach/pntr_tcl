@@ -92,14 +92,17 @@ worker.onerror = (event) => {
 
 sample.addEventListener("change", () => loadSample(sample.value));
 runButton.addEventListener("click", run);
+
+// Each change runs it again. One that comes in while it's running waits for it, so only the latest runs next.
+script.addEventListener("input", run);
 script.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
         run();
     }
 });
-width.addEventListener("change", run);
-height.addEventListener("change", run);
+width.addEventListener("input", run);
+height.addEventListener("input", run);
 downloadButton.addEventListener("click", () => {
     canvas.toBlob((blob) => {
         const link = document.createElement("a");
