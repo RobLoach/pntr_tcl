@@ -82,6 +82,10 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "pixel 0 0 nocolor"), false);
         STREQUALS(pntr_tcl_error(tcl), "expected a color like red or #ff0000 but got \"nocolor\"");
         EQUALS(pntr_tcl_eval(tcl, "fillrect 0 0 4 4 #12345"), false);
+        EQUALS(pntr_tcl_eval(tcl, "clear RED; assert pixel 0 0 red; pixel 1 1 DarkBlue; assert pixel 1 1 darkblue"), true);
+        EQUALS(pntr_tcl_eval(tcl, "pixel 0 0 REDS"), false);
+        STREQUALS(pntr_tcl_error(tcl), "expected a color like red or #ff0000 but got \"REDS\"");
+        EQUALS(pntr_tcl_eval(tcl, "pixel 0 0 Re"), false);
         test_unload(tcl);
     });
 
@@ -185,6 +189,8 @@ MODULE(pntr_tcl, {
         NEQUALS(tcl->font, NULL);
         EQUALS(pntr_tcl_eval(tcl, "font default"), true);
         EQUALS(tcl->font, NULL);
+        EQUALS(pntr_tcl_eval(tcl, "font default extra"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"font file ?size?, font file characters, or font default\"");
         EQUALS(pntr_tcl_eval(tcl, "font missing.ttf"), false);
         STREQUALS(pntr_tcl_error(tcl), "couldn't load \"missing.ttf\"");
         EQUALS(pntr_tcl_eval(tcl, "font resources/tuffy.ttf 0"), false);
@@ -319,8 +325,12 @@ MODULE(pntr_tcl, {
         STREQUALS(pntr_tcl_error(tcl), "#ff0000ff");
         EQUALS(pntr_tcl_eval(tcl, "pixel 0 0"), true);
         STREQUALS(pntr_tcl_error(tcl), "#000000ff");
-        EQUALS(pntr_tcl_eval(tcl, "pixel 999 999"), true);
-        STREQUALS(pntr_tcl_error(tcl), "#00000000");
+        EQUALS(pntr_tcl_eval(tcl, "pixel 999 999"), false);
+        STREQUALS(pntr_tcl_error(tcl), "999 999 is outside of the 32x16 image");
+        EQUALS(pntr_tcl_eval(tcl, "pixel -1 0"), false);
+        STREQUALS(pntr_tcl_error(tcl), "-1 0 is outside of the 32x16 image");
+        EQUALS(pntr_tcl_eval(tcl, "pixel 31 15"), true);
+        EQUALS(pntr_tcl_eval(tcl, "pixel 999 999 red; pixel -1 -1 red"), true);
         EQUALS(pntr_tcl_eval(tcl, "assert pixel 2 3 white"), false);
         STREQUALS(pntr_tcl_error(tcl), "pixel 2 3 is #ff0000ff, not white");
         EQUALS(pntr_tcl_eval(tcl, "assert pixel 40 3 white"), false);

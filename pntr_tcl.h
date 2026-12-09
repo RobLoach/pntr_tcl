@@ -71,7 +71,7 @@
  * | Command | Description |
  * | --- | --- |
  * | `clear color` | Fill the image with a color. |
- * | `pixel x y ?color?` | Draw a pixel, or get its color, like `#e62937ff`. |
+ * | `pixel x y ?color?` | Draw a pixel, or get the color of one in the image, like `#e62937ff`. |
  * | `rect x y width height color ?thickness?` | Draw a rectangle outline. |
  * | `fillrect x y width height color` | Draw a filled rectangle. |
  * | `roundrect x y width height radius color ?thickness?` | Draw a rounded rectangle outline. |
@@ -112,8 +112,8 @@
  * `rotate` and `scale` keep pixels sharp, for pixel art, unless they're `smooth`. The commands that change
  * the image's size, `size`, `rotate`, `scale` and `crop`, change it in place, so pntr_tcl::image stays the same pointer.
  *
- * Colors are names like `red`, or hex like `#ff0000`, `#ff000080`, `#f00` and `#f008`. The names
- * are pntr's: black, white, raywhite, gray, lightgray, darkgray, red, maroon, orange, yellow,
+ * Colors are names like `red`, in any case, or hex like `#ff0000`, `#ff000080`, `#f00` and
+ * `#f008`. The names are pntr's: black, white, raywhite, gray, lightgray, darkgray, red, maroon, orange, yellow,
  * gold, green, lime, darkgreen, skyblue, blue, darkblue, purple, violet, darkpurple, pink,
  * magenta, beige, brown, darkbrown and blank. The tolerance is how far each color channel may be
  * from the expected one, from 0 to 255. With pntr_tcl::update set, `assert image` saves the
@@ -421,6 +421,20 @@ static int _pntr_tcl_hex(char c) {
     return -1;
 }
 
+/**
+ * Whether the two strings are equal, ignoring ASCII case. strcasecmp() isn't on every compiler.
+ */
+static bool _pntr_tcl_equals_nocase(const char* a, const char* b) {
+    for (; *a != '\0' && *b != '\0'; a++, b++) {
+        char x = (*a >= 'A' && *a <= 'Z') ? (char)(*a - 'A' + 'a') : *a;
+        char y = (*b >= 'A' && *b <= 'Z') ? (char)(*b - 'A' + 'a') : *b;
+        if (x != y) {
+            return false;
+        }
+    }
+    return *a == *b;
+}
+
 PNTR_API TCL_Result pntr_tcl_get_color(TCL* tcl, const char* text, pntr_color* color) {
     // Hex, like #ff0000 or #ff000080, or short, like #f00 or #f008.
     if (text[0] == '#') {
@@ -473,7 +487,7 @@ PNTR_API TCL_Result pntr_tcl_get_color(TCL* tcl, const char* text, pntr_color* c
         {"blank", PNTR_BLANK},
     };
     for (size_t i = 0; i < sizeof(colors) / sizeof(colors[0]); i++) {
-        if (strcmp(text, colors[i].name) == 0) {
+        if (_pntr_tcl_equals_nocase(text, colors[i].name)) {
             *color = colors[i].color;
             return TCL_OK;
         }
@@ -533,6 +547,16 @@ static TCL_Result _pntr_tcl_clear(TCL* tcl, int argc, const char* argv[], void* 
     return TCL_OK;
 }
 
+/**
+ * Sets an error if x y is outside of the image.
+ */
+static TCL_Result _pntr_tcl_inside(TCL* tcl, pntr_image* image, int x, int y) {
+    if (x < 0 || y < 0 || x >= image->width || y >= image->height) {
+        return TCL_Error(tcl, "%d %d is outside of the %dx%d image", x, y, image->width, image->height);
+    }
+    return TCL_OK;
+}
+
 static TCL_Result _pntr_tcl_pixel(TCL* tcl, int argc, const char* argv[], void* userdata) {
     int v[2];
     pntr_color color;
@@ -540,8 +564,11 @@ static TCL_Result _pntr_tcl_pixel(TCL* tcl, int argc, const char* argv[], void* 
         return TCL_ERROR;
     }
 
-    // Without a color, get it, as hex with the alpha.
+    // Without a color, get it, as hex with the alpha. Drawing outside of the image does nothing.
     if (argc == 3) {
+        if (_pntr_tcl_inside(tcl, ((pntr_tcl*)userdata)->image, v[0], v[1]) != TCL_OK) {
+            return TCL_ERROR;
+        }
         color = pntr_image_get_color(((pntr_tcl*)userdata)->image, v[0], v[1]);
         return TCL_SetResultf(tcl, "#%02x%02x%02x%02x", color.rgba.r, color.rgba.g, color.rgba.b, color.rgba.a);
     }
@@ -897,6 +924,9 @@ static TCL_Result _pntr_tcl_font(TCL* tcl, int argc, const char* argv[], void* u
         return TCL_ERROR;
     }
     pntr_font* font = NULL;
+    if (strcmp(argv[1], "default") == 0 && argc > 2) {
+        return TCL_WrongArgs(tcl, "font file ?size?, font file characters, or font default");
+    }
     if (strcmp(argv[1], "default") != 0) {
         bool ttf = _pntr_tcl_has_extension(argv[1], ".ttf");
         int size = 16;
@@ -1292,8 +1322,8 @@ static TCL_Result _pntr_tcl_assert_pixel(TCL* tcl, int argc, const char* argv[],
         pntr_tcl_get_color(tcl, argv[4], &expected) != TCL_OK || (argc > 5 && _pntr_tcl_tolerance(tcl, argv[5], &tolerance) != TCL_OK)) {
         return TCL_ERROR;
     }
-    if (v[0] < 0 || v[1] < 0 || v[0] >= state->image->width || v[1] >= state->image->height) {
-        return TCL_Error(tcl, "%d %d is outside of the %dx%d image", v[0], v[1], state->image->width, state->image->height);
+    if (_pntr_tcl_inside(tcl, state->image, v[0], v[1]) != TCL_OK) {
+        return TCL_ERROR;
     }
     pntr_color actual = pntr_image_get_color(state->image, v[0], v[1]);
     if (!_pntr_tcl_colors_match(actual, expected, tolerance)) {

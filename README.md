@@ -63,7 +63,7 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 | Command | Description |
 | --- | --- |
 | `clear color` | Fill the image with a color. |
-| `pixel x y ?color?` | Draw a pixel, or get its color, like `#e62937ff`. |
+| `pixel x y ?color?` | Draw a pixel, or get the color of one in the image, like `#e62937ff`. |
 | `rect x y width height color ?thickness?` | Draw a rectangle outline. |
 | `fillrect x y width height color` | Draw a filled rectangle. |
 | `roundrect x y width height radius color ?thickness?` | Draw a rounded rectangle outline. |
@@ -102,7 +102,7 @@ Files that `image`, `font`, `screenshot` and `assert image` use are relative to 
 
 `rotate` and `scale` keep pixels sharp, for pixel art, unless they're `smooth`.
 
-Colors are names like `red`, or hex like `#ff0000`, `#ff000080`, `#f00` and `#f008`. The names are pntr's: black, white, raywhite, gray, lightgray, darkgray, red, maroon, orange, yellow, gold, green, lime, darkgreen, skyblue, blue, darkblue, purple, violet, darkpurple, pink, magenta, beige, brown, darkbrown and blank. The tolerance is how far each color channel may be from the expected one, from 0 to 255. With `pntr_tcl::update` set, `assert image` saves the image to the file rather than comparing with it, which updates reference images.
+Colors are names like `red`, in any case, or hex like `#ff0000`, `#ff000080`, `#f00` and `#f008`. The names are pntr's: black, white, raywhite, gray, lightgray, darkgray, red, maroon, orange, yellow, gold, green, lime, darkgreen, skyblue, blue, darkblue, purple, violet, darkpurple, pink, magenta, beige, brown, darkbrown and blank. The tolerance is how far each color channel may be from the expected one, from 0 to 255. With `pntr_tcl::update` set, `assert image` saves the image to the file rather than comparing with it, which updates reference images.
 
 Numbers are from -1000000 to 1000000, which is far beyond any image, while keeping drawing fast. Thicknesses are from 1 to 64, ellipse radii and rounded corners are from 0 to 30000, and font sizes are from 1 to 256. Define `PNTR_TCL_MAX_INT`, `PNTR_TCL_MAX_THICKNESS`, `PNTR_TCL_MAX_ELLIPSE` or `PNTR_TCL_MAX_FONT_SIZE` to change them.
 
