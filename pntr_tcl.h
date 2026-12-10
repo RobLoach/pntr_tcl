@@ -116,8 +116,11 @@
  * are pntr's: black, white, raywhite, gray, lightgray, darkgray, red, maroon, orange, yellow,
  * gold, green, lime, darkgreen, skyblue, blue, darkblue, purple, violet, darkpurple, pink,
  * magenta, beige, brown, darkbrown and blank. The tolerance is how far each color channel may be
- * from the expected one, from 0 to 255. With pntr_tcl::update set, `assert image` saves the
- * image to the file rather than comparing with it, which updates reference images.
+ * from the expected one, from 0 to 255. The `assert image` diff shows differing pixels in
+ * magenta, ignored ones in dark blue and matching ones dimmed; when the sizes differ, it covers
+ * both images and pixels only one of them covers differ. With pntr_tcl::update set,
+ * `assert image` saves the image to the file rather than comparing with it, which updates
+ * reference images.
  *
  * Numbers are from -1000000 to 1000000, which is far beyond any image, while keeping drawing fast.
  * Thicknesses are from 1 to 64, ellipse radii and rounded corners are from 0 to 30000, and font
@@ -1226,23 +1229,23 @@ static TCL_Result _pntr_tcl_compare_image(TCL* tcl, pntr_tcl* state, const char*
     if (expected == NULL) {
         return TCL_Error(tcl, "couldn't load \"%s\"", fileName);
     }
-    if (expected->width != state->image->width || expected->height != state->image->height) {
-        TCL_Error(tcl, "\"%s\" is %dx%d, not %dx%d", fileName, expected->width, expected->height, state->image->width, state->image->height);
-        pntr_unload_image(expected);
-        return TCL_ERROR;
-    }
+    bool sizeDiffers = expected->width != state->image->width || expected->height != state->image->height;
 
-    pntr_image* diff = (diffFileName != NULL) ? pntr_gen_image_color(expected->width, expected->height, PNTR_BLACK) : NULL;
+    // The diff covers both images, and pixels only one of them covers differ.
+    int width = (expected->width > state->image->width) ? expected->width : state->image->width;
+    int height = (expected->height > state->image->height) ? expected->height : state->image->height;
+    pntr_image* diff = (diffFileName != NULL) ? pntr_gen_image_color(width, height, PNTR_BLACK) : NULL;
     int different = 0;
-    for (int y = 0; y < expected->height; y++) {
-        for (int x = 0; x < expected->width; x++) {
-            pntr_color actual = pntr_image_get_color(state->image, x, y);
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            bool overlaps = x < expected->width && y < expected->height && x < state->image->width && y < state->image->height;
+            pntr_color actual = overlaps ? pntr_image_get_color(state->image, x, y) : PNTR_BLANK;
             if (_pntr_tcl_is_ignored(state, x, y)) {
                 if (diff != NULL) {
                     pntr_draw_point(diff, x, y, pntr_new_color(0, 0, 96, 255));
                 }
             }
-            else if (!_pntr_tcl_colors_match(actual, pntr_image_get_color(expected, x, y), tolerance)) {
+            else if (!overlaps || !_pntr_tcl_colors_match(actual, pntr_image_get_color(expected, x, y), tolerance)) {
                 different++;
                 if (diff != NULL) {
                     pntr_draw_point(diff, x, y, PNTR_MAGENTA);
@@ -1254,13 +1257,18 @@ static TCL_Result _pntr_tcl_compare_image(TCL* tcl, pntr_tcl* state, const char*
             }
         }
     }
-    pntr_unload_image(expected);
     if (diff != NULL) {
-        if (different > 0) {
+        if (different > 0 || sizeDiffers) {
             pntr_save_image(diff, diffFileName);
         }
         pntr_unload_image(diff);
     }
+    if (sizeDiffers) {
+        TCL_Error(tcl, "\"%s\" is %dx%d, not %dx%d", fileName, expected->width, expected->height, state->image->width, state->image->height);
+        pntr_unload_image(expected);
+        return TCL_ERROR;
+    }
+    pntr_unload_image(expected);
     return (different > 0) ? TCL_Error(tcl, "%d pixels differ from \"%s\"", different, fileName) : TCL_OK;
 }
 
