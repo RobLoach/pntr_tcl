@@ -26,3 +26,13 @@
     image-rendering: pixelated;
     background: repeating-conic-gradient(#ccc 0% 25%, #fff 0% 50%) 0 0 / 16px 16px;
 }
+
+/* The command reference: click a command to go in the script. */
+#commands td:first-child code {
+    cursor: pointer;
+}
+
+#commands table,
+#colors {
+    font-size: 0.875rem;
+}

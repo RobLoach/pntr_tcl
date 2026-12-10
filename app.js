@@ -112,3 +112,39 @@ downloadButton.addEventListener("click", () => {
         URL.revokeObjectURL(link.href);
     });
 });
+
+// The command reference, from the README's table of them.
+const commands = document.getElementById("commands");
+
+function escapeHtml(text) {
+    return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[c]);
+}
+
+// The README's markdown, with `code` in <code>.
+function markdown(text) {
+    return escapeHtml(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+}
+
+fetch("commands.json").then((response) => response.json()).then((reference) => {
+    commands.querySelector("tbody").innerHTML = reference.commands
+        .map(([command, description]) => "<tr><td>" + markdown(command) + "</td><td>" + markdown(description) + "</td></tr>")
+        .join("");
+    document.getElementById("colors").innerHTML = markdown(reference.colors);
+});
+
+// Clicking a command puts its name in the script, where the cursor is.
+commands.querySelector("tbody").addEventListener("click", (event) => {
+    const code = event.target.closest("td:first-child code");
+    if (code) {
+        script.setRangeText(code.textContent.split(" ")[0] + " ", script.selectionStart, script.selectionEnd, "end");
+        script.focus();
+        run();
+    }
+});
+
+// The header's link opens the reference, without changing the link's script.
+document.getElementById("commands-link").addEventListener("click", (event) => {
+    event.preventDefault();
+    commands.open = true;
+    commands.scrollIntoView({ behavior: "smooth" });
+});
