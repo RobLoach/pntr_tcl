@@ -33,7 +33,6 @@
                     <button id="run" disabled>Run</button>
                     <button id="download" class="secondary" disabled>Download PNG</button>
                 </div>
-                <small>It runs as you type, or with Ctrl+Enter, or Cmd+Enter. The link to this page has the script in it, to share.</small>
                 <pre id="output" aria-live="polite">Loading...</pre>
                 <details id="commands">
                     <summary>Commands</summary>
@@ -50,14 +49,6 @@
                 </details>
             </section>
             <section>
-                <div class="grid size">
-                    <label for="width">Width
-                        <input type="number" id="width" min="1" max="4096" value="256">
-                    </label>
-                    <label for="height">Height
-                        <input type="number" id="height" min="1" max="4096" value="256">
-                    </label>
-                </div>
                 <canvas id="canvas" width="256" height="256"></canvas>
             </section>
         </div>

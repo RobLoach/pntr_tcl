@@ -5,8 +5,6 @@ const sample = document.getElementById("sample");
 const script = document.getElementById("script");
 const output = document.getElementById("output");
 const canvas = document.getElementById("canvas");
-const width = document.getElementById("width");
-const height = document.getElementById("height");
 const runButton = document.getElementById("run");
 const downloadButton = document.getElementById("download");
 
@@ -27,8 +25,8 @@ function run() {
     history.replaceState(null, "", "#" + encodeURIComponent(script.value));
     worker.postMessage({
         script: script.value,
-        width: parseInt(width.value, 10) || 256,
-        height: parseInt(height.value, 10) || 256,
+        width: 256,
+        height: 256,
     });
 }
 
@@ -101,8 +99,6 @@ script.addEventListener("keydown", (event) => {
         run();
     }
 });
-width.addEventListener("input", run);
-height.addEventListener("input", run);
 downloadButton.addEventListener("click", () => {
     canvas.toBlob((blob) => {
         const link = document.createElement("a");
