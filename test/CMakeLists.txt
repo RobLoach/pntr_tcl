@@ -10,9 +10,13 @@ if (MSVC)
     target_compile_options(pntr_tcl_test PRIVATE /W4 /WX)
 else()
     target_compile_options(pntr_tcl_test PRIVATE -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion)
-    target_link_libraries(pntr_tcl_test PRIVATE m)
 endif()
 add_test(NAME pntr_tcl_test COMMAND pntr_tcl_test WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+
+# A project that links only pntr_tcl still builds with expr's math functions, like sqrt().
+add_executable(pntr_tcl_consumer pntr_tcl_consumer.c)
+target_link_libraries(pntr_tcl_consumer PRIVATE pntr_tcl)
+add_test(NAME pntr_tcl_consumer COMMAND pntr_tcl_consumer)
 
 # The command line tool, from a file, and from stdin.
 if (PNTR_TCL_BUILD_CLI)
