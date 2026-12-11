@@ -104,7 +104,7 @@
  * | `assert pixel x y color ?tolerance?` | Fail unless the pixel is the color. |
  * | `ignore x y width height`, `ignore none` | Have `assert image` ignore an area, like a clock, or stop ignoring them. |
  * | `source file` | Run another script, relative to the one running. |
- * | `puts ?-nonewline? text` | Print text, through PNTR_TCL_PUTS. |
+ * | `puts ?-nonewline? ?channel? text` | Print text, through PNTR_TCL_PUTS, or PNTR_TCL_PUTS_ERROR for `stderr`. |
  *
  * Files that `image`, `font`, `screenshot` and `assert image` use are relative to the script running,
  * like with `source`, or to the current directory when no script file is running.
@@ -142,6 +142,10 @@
  * - PNTR_TCL_MAX_FONT_SIZE: The largest size of a TTF font. Defaults to 256.
  * - PNTR_TCL_PUTS(tcl, text, length): Where `puts` writes, given the pntr_tcl. Defaults to stdout,
  *   or nowhere with PNTR_NO_STDIO.
+ * - PNTR_TCL_PUTS_ERROR(tcl, text, length): Where `puts stderr` writes, given the pntr_tcl.
+ *   Defaults to stderr, or nowhere with PNTR_NO_STDIO.
+ * - MicroTCL's switches, like MICROTCL_NO_FORMAT or MICROTCL_NO_MATH, leave out Tcl commands that
+ *   aren't needed, for a smaller build.
  *
  * @see https://github.com/RobLoach/MicroTCL
  */
@@ -213,7 +217,6 @@ typedef struct pntr_tcl {
     pntr_font* loadedFont; /**< The font loaded by the font command, which is unloaded with the interpreter. */
     pntr_rectangle ignored[PNTR_TCL_MAX_IGNORED]; /**< The areas that `assert image` ignores. */
     int ignoredCount; /**< How many areas `assert image` ignores. */
-    char* located; /**< The last error that was given a location, so a `source` error isn't given two. */
     char* error; /**< The last error, with where it is, from pntr_tcl_error(). */
 } pntr_tcl;
 
@@ -358,6 +361,18 @@ PNTR_API bool pntr_tcl_is_complete(const char* script);
     #endif
 #endif
 
+#ifndef PNTR_TCL_PUTS_ERROR
+    #ifdef PNTR_NO_STDIO
+        #define PNTR_TCL_PUTS_ERROR(tcl, text, length) ((void)(tcl), (void)(text), (void)(length))
+    #else
+        #include <stdio.h> // fwrite()
+        /**
+         * Where `puts stderr` writes, given the pntr_tcl, the text and its length. Defaults to stderr.
+         */
+        #define PNTR_TCL_PUTS_ERROR(tcl, text, length) ((void)(tcl), fwrite((text), 1, (length), stderr))
+    #endif
+#endif
+
 // Sine and cosine for arcs, from pntr when its implementation is here, or math.h otherwise.
 #if defined(PNTR_SINF) && defined(PNTR_COSF)
     #define PNTR_TCL_SINF PNTR_SINF
@@ -392,13 +407,11 @@ static void _pntr_tcl_puts(TCL* tcl, const char* text, size_t length, void* user
 }
 
 /**
- * Checks how many arguments a command has, failing with its usage otherwise.
+ * Writes the output of `puts stderr` through PNTR_TCL_PUTS_ERROR.
  */
-static TCL_Result _pntr_tcl_args(TCL* tcl, int argc, int minimum, int maximum, const char* usage) {
-    if (argc - 1 < minimum || (maximum >= 0 && argc - 1 > maximum)) {
-        return TCL_WrongArgs(tcl, usage);
-    }
-    return TCL_OK;
+static void _pntr_tcl_puts_error(TCL* tcl, const char* text, size_t length, void* userdata) {
+    (void)tcl;
+    PNTR_TCL_PUTS_ERROR((pntr_tcl*)userdata, text, length);
 }
 
 PNTR_API TCL_Result pntr_tcl_get_int(TCL* tcl, const char* text, int* value) {
@@ -540,7 +553,7 @@ static bool _pntr_tcl_colors_match(pntr_color a, pntr_color b, int tolerance) {
 
 static TCL_Result _pntr_tcl_clear(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_color color;
-    if (_pntr_tcl_args(tcl, argc, 1, 1, "clear color") != TCL_OK || pntr_tcl_get_color(tcl, argv[1], &color) != TCL_OK) {
+    if (TCL_CheckArgs(tcl, argc, 1, 1, "clear color") != TCL_OK || pntr_tcl_get_color(tcl, argv[1], &color) != TCL_OK) {
         return TCL_ERROR;
     }
     pntr_clear_background(((pntr_tcl*)userdata)->image, color);
@@ -560,7 +573,7 @@ static TCL_Result _pntr_tcl_inside(TCL* tcl, pntr_image* image, int x, int y) {
 static TCL_Result _pntr_tcl_pixel(TCL* tcl, int argc, const char* argv[], void* userdata) {
     int v[2];
     pntr_color color;
-    if (_pntr_tcl_args(tcl, argc, 2, 3, "pixel x y ?color?") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK) {
+    if (TCL_CheckArgs(tcl, argc, 2, 3, "pixel x y ?color?") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK) {
         return TCL_ERROR;
     }
 
@@ -616,7 +629,7 @@ static TCL_Result _pntr_tcl_corner_radius(TCL* tcl, int radius) {
  * Runs the commands shaped like "name ints... color ?thickness?", like rect and line.
  */
 static TCL_Result _pntr_tcl_shape(TCL* tcl, int argc, const char* argv[], int ints, bool thick, const char* usage, int* v, pntr_color* color, int* thickness) {
-    if (_pntr_tcl_args(tcl, argc, ints + 1, thick ? ints + 2 : ints + 1, usage) != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, ints, v) != TCL_OK || pntr_tcl_get_color(tcl, argv[ints + 1], color) != TCL_OK) {
+    if (TCL_CheckArgs(tcl, argc, ints + 1, thick ? ints + 2 : ints + 1, usage) != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, ints, v) != TCL_OK || pntr_tcl_get_color(tcl, argv[ints + 1], color) != TCL_OK) {
         return TCL_ERROR;
     }
     *thickness = 1;
@@ -791,7 +804,7 @@ static TCL_Result _pntr_tcl_arc(TCL* tcl, int argc, const char* argv[], void* us
     float end = 0.0f;
     pntr_color color = PNTR_BLANK;
     int thickness = 1;
-    if (_pntr_tcl_args(tcl, argc, 6, 7, "arc x y radius start end color ?thickness?") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK ||
+    if (TCL_CheckArgs(tcl, argc, 6, 7, "arc x y radius start end color ?thickness?") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK ||
         TCL_ParseFloat(tcl, argv[3], &radius) != TCL_OK || TCL_ParseFloat(tcl, argv[4], &start) != TCL_OK || TCL_ParseFloat(tcl, argv[5], &end) != TCL_OK ||
         pntr_tcl_get_color(tcl, argv[6], &color) != TCL_OK || (argc > 7 && _pntr_tcl_thickness(tcl, argv[7], &thickness) != TCL_OK)) {
         return TCL_ERROR;
@@ -817,7 +830,7 @@ static TCL_Result _pntr_tcl_arc(TCL* tcl, int argc, const char* argv[], void* us
 static TCL_Result _pntr_tcl_gradient(TCL* tcl, int argc, const char* argv[], void* userdata) {
     int v[4];
     pntr_color corners[4];
-    if (_pntr_tcl_args(tcl, argc, 8, 8, "gradient x y width height topLeft topRight bottomLeft bottomRight") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 4, v) != TCL_OK) {
+    if (TCL_CheckArgs(tcl, argc, 8, 8, "gradient x y width height topLeft topRight bottomLeft bottomRight") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 4, v) != TCL_OK) {
         return TCL_ERROR;
     }
     for (int i = 0; i < 4; i++) {
@@ -850,7 +863,7 @@ static TCL_Result _pntr_tcl_text(TCL* tcl, int argc, const char* argv[], void* u
     pntr_tcl* state = (pntr_tcl*)userdata;
     int v[2];
     pntr_color color;
-    if (_pntr_tcl_args(tcl, argc, 4, 4, "text x y color text") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK || pntr_tcl_get_color(tcl, argv[3], &color) != TCL_OK) {
+    if (TCL_CheckArgs(tcl, argc, 4, 4, "text x y color text") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK || pntr_tcl_get_color(tcl, argv[3], &color) != TCL_OK) {
         return TCL_ERROR;
     }
     pntr_font* font = _pntr_tcl_font_for_text(tcl, state);
@@ -862,7 +875,7 @@ static TCL_Result _pntr_tcl_text(TCL* tcl, int argc, const char* argv[], void* u
 }
 
 static TCL_Result _pntr_tcl_textsize(TCL* tcl, int argc, const char* argv[], void* userdata) {
-    if (_pntr_tcl_args(tcl, argc, 1, 1, "textsize text") != TCL_OK) {
+    if (TCL_CheckArgs(tcl, argc, 1, 1, "textsize text") != TCL_OK) {
         return TCL_ERROR;
     }
     pntr_font* font = _pntr_tcl_font_for_text(tcl, (pntr_tcl*)userdata);
@@ -920,7 +933,7 @@ static bool _pntr_tcl_has_extension(const char* fileName, const char* extension)
 
 static TCL_Result _pntr_tcl_font(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
-    if (_pntr_tcl_args(tcl, argc, 1, 2, "font file ?size?, font file characters, or font default") != TCL_OK) {
+    if (TCL_CheckArgs(tcl, argc, 1, 2, "font file ?size?, font file characters, or font default") != TCL_OK) {
         return TCL_ERROR;
     }
     pntr_font* font = NULL;
@@ -968,7 +981,7 @@ static TCL_Result _pntr_tcl_font(TCL* tcl, int argc, const char* argv[], void* u
 
 static TCL_Result _pntr_tcl_image(TCL* tcl, int argc, const char* argv[], void* userdata) {
     int v[2];
-    if (_pntr_tcl_args(tcl, argc, 3, 3, "image file x y") != TCL_OK || _pntr_tcl_ints(tcl, argv, 2, 2, v) != TCL_OK) {
+    if (TCL_CheckArgs(tcl, argc, 3, 3, "image file x y") != TCL_OK || _pntr_tcl_ints(tcl, argv, 2, 2, v) != TCL_OK) {
         return TCL_ERROR;
     }
     char* path = _pntr_tcl_path((pntr_tcl*)userdata, argv[1]);
@@ -996,7 +1009,7 @@ static TCL_Result _pntr_tcl_size(TCL* tcl, int argc, const char* argv[], void* u
     }
     int v[2];
     pntr_color fill = PNTR_BLANK;
-    if (_pntr_tcl_args(tcl, argc, 2, 3, "size ?width height ?color??") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK ||
+    if (TCL_CheckArgs(tcl, argc, 2, 3, "size ?width height ?color??") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK ||
         (argc > 3 && pntr_tcl_get_color(tcl, argv[3], &fill) != TCL_OK)) {
         return TCL_ERROR;
     }
@@ -1044,7 +1057,7 @@ static TCL_Result _pntr_tcl_filter(TCL* tcl, const char* text, pntr_filter* filt
 }
 
 static TCL_Result _pntr_tcl_flip(TCL* tcl, int argc, const char* argv[], void* userdata) {
-    if (_pntr_tcl_args(tcl, argc, 0, 1, "flip ?horizontal|vertical|both?") != TCL_OK) {
+    if (TCL_CheckArgs(tcl, argc, 0, 1, "flip ?horizontal|vertical|both?") != TCL_OK) {
         return TCL_ERROR;
     }
     const char* direction = (argc > 1) ? argv[1] : "horizontal";
@@ -1062,7 +1075,7 @@ static TCL_Result _pntr_tcl_rotate(TCL* tcl, int argc, const char* argv[], void*
     pntr_tcl* state = (pntr_tcl*)userdata;
     float degrees = 0.0f;
     pntr_filter filter = PNTR_FILTER_NEARESTNEIGHBOR;
-    if (_pntr_tcl_args(tcl, argc, 1, 2, "rotate degrees ?smooth?") != TCL_OK || TCL_ParseFloat(tcl, argv[1], &degrees) != TCL_OK ||
+    if (TCL_CheckArgs(tcl, argc, 1, 2, "rotate degrees ?smooth?") != TCL_OK || TCL_ParseFloat(tcl, argv[1], &degrees) != TCL_OK ||
         (argc > 2 && _pntr_tcl_filter(tcl, argv[2], &filter) != TCL_OK)) {
         return TCL_ERROR;
     }
@@ -1080,7 +1093,7 @@ static TCL_Result _pntr_tcl_scale(TCL* tcl, int argc, const char* argv[], void* 
         filter = PNTR_FILTER_BILINEAR;
         argc--;
     }
-    if (_pntr_tcl_args(tcl, argc, 1, 2, "scale factor ?smooth?, or scale width height ?smooth?") != TCL_OK) {
+    if (TCL_CheckArgs(tcl, argc, 1, 2, "scale factor ?smooth?, or scale width height ?smooth?") != TCL_OK) {
         return TCL_ERROR;
     }
 
@@ -1111,7 +1124,7 @@ static TCL_Result _pntr_tcl_scale(TCL* tcl, int argc, const char* argv[], void* 
 static TCL_Result _pntr_tcl_crop(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
     int v[4];
-    if (_pntr_tcl_args(tcl, argc, 4, 4, "crop x y width height") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 4, v) != TCL_OK) {
+    if (TCL_CheckArgs(tcl, argc, 4, 4, "crop x y width height") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 4, v) != TCL_OK) {
         return TCL_ERROR;
     }
     if (v[2] <= 0 || v[3] <= 0) {
@@ -1131,7 +1144,7 @@ static TCL_Result _pntr_tcl_crop(TCL* tcl, int argc, const char* argv[], void* u
 static TCL_Result _pntr_tcl_screenshot(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
     int scale = 1;
-    if (_pntr_tcl_args(tcl, argc, 1, 2, "screenshot file ?scale?") != TCL_OK || (argc > 2 && pntr_tcl_get_int(tcl, argv[2], &scale) != TCL_OK)) {
+    if (TCL_CheckArgs(tcl, argc, 1, 2, "screenshot file ?scale?") != TCL_OK || (argc > 2 && pntr_tcl_get_int(tcl, argv[2], &scale) != TCL_OK)) {
         return TCL_ERROR;
     }
     if (scale <= 0) {
@@ -1157,7 +1170,7 @@ static TCL_Result _pntr_tcl_screenshot(TCL* tcl, int argc, const char* argv[], v
 static TCL_Result _pntr_tcl_ascii(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
     int columns = 80;
-    if (_pntr_tcl_args(tcl, argc, 0, 1, "ascii ?columns?") != TCL_OK || (argc > 1 && pntr_tcl_get_int(tcl, argv[1], &columns) != TCL_OK)) {
+    if (TCL_CheckArgs(tcl, argc, 0, 1, "ascii ?columns?") != TCL_OK || (argc > 1 && pntr_tcl_get_int(tcl, argv[1], &columns) != TCL_OK)) {
         return TCL_ERROR;
     }
     if (columns <= 0 || columns > 1000) {
@@ -1217,7 +1230,7 @@ static TCL_Result _pntr_tcl_ignore(TCL* tcl, int argc, const char* argv[], void*
         return TCL_OK;
     }
     int v[4];
-    if (_pntr_tcl_args(tcl, argc, 4, 4, "ignore x y width height, or ignore none") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 4, v) != TCL_OK) {
+    if (TCL_CheckArgs(tcl, argc, 4, 4, "ignore x y width height, or ignore none") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 4, v) != TCL_OK) {
         return TCL_ERROR;
     }
     if (v[2] <= 0 || v[3] <= 0) {
@@ -1299,7 +1312,7 @@ static TCL_Result _pntr_tcl_compare_image(TCL* tcl, pntr_tcl* state, const char*
  */
 static TCL_Result _pntr_tcl_assert_image(TCL* tcl, int argc, const char* argv[], pntr_tcl* state) {
     int tolerance = 0;
-    if (_pntr_tcl_args(tcl, argc, 2, 4, "assert image file ?tolerance? ?diff?") != TCL_OK || (argc > 3 && _pntr_tcl_tolerance(tcl, argv[3], &tolerance) != TCL_OK)) {
+    if (TCL_CheckArgs(tcl, argc, 2, 4, "assert image file ?tolerance? ?diff?") != TCL_OK || (argc > 3 && _pntr_tcl_tolerance(tcl, argv[3], &tolerance) != TCL_OK)) {
         return TCL_ERROR;
     }
     char* fileName = _pntr_tcl_path(state, argv[2]);
@@ -1318,7 +1331,7 @@ static TCL_Result _pntr_tcl_assert_pixel(TCL* tcl, int argc, const char* argv[],
     int v[2];
     int tolerance = 0;
     pntr_color expected;
-    if (_pntr_tcl_args(tcl, argc, 4, 5, "assert pixel x y color ?tolerance?") != TCL_OK || _pntr_tcl_ints(tcl, argv, 2, 2, v) != TCL_OK ||
+    if (TCL_CheckArgs(tcl, argc, 4, 5, "assert pixel x y color ?tolerance?") != TCL_OK || _pntr_tcl_ints(tcl, argv, 2, 2, v) != TCL_OK ||
         pntr_tcl_get_color(tcl, argv[4], &expected) != TCL_OK || (argc > 5 && _pntr_tcl_tolerance(tcl, argv[5], &tolerance) != TCL_OK)) {
         return TCL_ERROR;
     }
@@ -1340,7 +1353,7 @@ static TCL_Result _pntr_tcl_assert(TCL* tcl, int argc, const char* argv[], void*
     if (argc > 1 && strcmp(argv[1], "pixel") == 0) {
         return _pntr_tcl_assert_pixel(tcl, argc, argv, state);
     }
-    if (_pntr_tcl_args(tcl, argc, 1, 2, "assert expression ?message?, assert image file ?tolerance? ?diff?, or assert pixel x y color ?tolerance?") != TCL_OK) {
+    if (TCL_CheckArgs(tcl, argc, 1, 2, "assert expression ?message?, assert image file ?tolerance? ?diff?, or assert pixel x y color ?tolerance?") != TCL_OK) {
         return TCL_ERROR;
     }
     int truth = 0;
@@ -1356,50 +1369,14 @@ static TCL_Result _pntr_tcl_assert(TCL* tcl, int argc, const char* argv[], void*
 // Scripts
 
 /**
- * Sets the error to say which file and line it's on, unless it already does, from a `source`.
- *
- * @param fileName The file, or NULL for a script that isn't in a file.
- */
-static void _pntr_tcl_locate(pntr_tcl* state, const char* fileName) {
-    const char* error = TCL_GetResult(state->tcl);
-    if (state->located != NULL && strcmp(error, state->located) == 0) {
-        return;
-    }
-    size_t length = strlen(error);
-    char* message = (char*)pntr_load_memory(length + 1);
-    if (message == NULL) {
-        return;
-    }
-    memcpy(message, error, length + 1);
-    if (fileName != NULL) {
-        TCL_SetResultf(state->tcl, "%s:%d: %s", fileName, TCL_GetErrorLine(state->tcl), message);
-    }
-    else {
-        TCL_SetResultf(state->tcl, "line %d: %s", TCL_GetErrorLine(state->tcl), message);
-    }
-    pntr_unload_memory(message);
-
-    pntr_unload_memory(state->located);
-    length = strlen(TCL_GetResult(state->tcl));
-    state->located = (char*)pntr_load_memory(length + 1);
-    if (state->located != NULL) {
-        memcpy(state->located, TCL_GetResult(state->tcl), length + 1);
-    }
-}
-
-/**
  * Runs a script as if it were the file, with sources within it relative to it.
  */
 static TCL_Result _pntr_tcl_run(pntr_tcl* state, const char* script, const char* fileName) {
     const char* previous = state->fileName;
     state->fileName = fileName;
-    TCL_Result result = TCL_Eval(state->tcl, script);
+    TCL_Result result = TCL_EvalNamed(state->tcl, script, fileName);
     if (result == TCL_RETURN) {
         result = TCL_OK;
-    }
-    // An error without a line, like nesting too deeply, is located by the source it's from.
-    if (result == TCL_ERROR && (TCL_GetErrorLine(state->tcl) > 0 || previous == NULL)) {
-        _pntr_tcl_locate(state, fileName);
     }
     state->fileName = previous;
     return result;
@@ -1420,7 +1397,7 @@ static TCL_Result _pntr_tcl_run_file(pntr_tcl* state, const char* fileName) {
 
 static TCL_Result _pntr_tcl_source(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
-    if (_pntr_tcl_args(tcl, argc, 1, 1, "source fileName") != TCL_OK) {
+    if (TCL_CheckArgs(tcl, argc, 1, 1, "source fileName") != TCL_OK) {
         return TCL_ERROR;
     }
     char* path = _pntr_tcl_path(state, argv[1]);
@@ -1449,49 +1426,46 @@ PNTR_API pntr_tcl* pntr_load_tcl(pntr_image* image) {
     }
     TCL_SetUserData(state->tcl, state);
     TCL_SetOutput(state->tcl, _pntr_tcl_puts, state);
+    TCL_SetErrorOutput(state->tcl, _pntr_tcl_puts_error, state);
 
-    static const struct {
-        const char* name;
-        TCL_CommandFunc func;
-    } commands[] = {
-        {"clear", _pntr_tcl_clear},
-        {"pixel", _pntr_tcl_pixel},
-        {"rect", _pntr_tcl_rect},
-        {"fillrect", _pntr_tcl_fillrect},
-        {"roundrect", _pntr_tcl_roundrect},
-        {"fillroundrect", _pntr_tcl_fillroundrect},
-        {"line", _pntr_tcl_line},
-        {"polyline", _pntr_tcl_polyline},
-        {"triangle", _pntr_tcl_triangle},
-        {"filltriangle", _pntr_tcl_filltriangle},
-        {"polygon", _pntr_tcl_polygon},
-        {"fillpolygon", _pntr_tcl_fillpolygon},
-        {"circle", _pntr_tcl_circle},
-        {"fillcircle", _pntr_tcl_fillcircle},
-        {"ellipse", _pntr_tcl_ellipse},
-        {"fillellipse", _pntr_tcl_fillellipse},
-        {"arc", _pntr_tcl_arc},
-        {"gradient", _pntr_tcl_gradient},
-        {"text", _pntr_tcl_text},
-        {"textsize", _pntr_tcl_textsize},
-        {"font", _pntr_tcl_font},
-        {"image", _pntr_tcl_image},
-        {"size", _pntr_tcl_size},
-        {"flip", _pntr_tcl_flip},
-        {"rotate", _pntr_tcl_rotate},
-        {"scale", _pntr_tcl_scale},
-        {"crop", _pntr_tcl_crop},
-        {"screenshot", _pntr_tcl_screenshot},
-        {"ascii", _pntr_tcl_ascii},
-        {"assert", _pntr_tcl_assert},
-        {"ignore", _pntr_tcl_ignore},
-        {"source", _pntr_tcl_source},
+    // Not static, as each command is given this pntr_tcl.
+    const TCL_CommandDef commands[] = {
+        {"clear", _pntr_tcl_clear, state},
+        {"pixel", _pntr_tcl_pixel, state},
+        {"rect", _pntr_tcl_rect, state},
+        {"fillrect", _pntr_tcl_fillrect, state},
+        {"roundrect", _pntr_tcl_roundrect, state},
+        {"fillroundrect", _pntr_tcl_fillroundrect, state},
+        {"line", _pntr_tcl_line, state},
+        {"polyline", _pntr_tcl_polyline, state},
+        {"triangle", _pntr_tcl_triangle, state},
+        {"filltriangle", _pntr_tcl_filltriangle, state},
+        {"polygon", _pntr_tcl_polygon, state},
+        {"fillpolygon", _pntr_tcl_fillpolygon, state},
+        {"circle", _pntr_tcl_circle, state},
+        {"fillcircle", _pntr_tcl_fillcircle, state},
+        {"ellipse", _pntr_tcl_ellipse, state},
+        {"fillellipse", _pntr_tcl_fillellipse, state},
+        {"arc", _pntr_tcl_arc, state},
+        {"gradient", _pntr_tcl_gradient, state},
+        {"text", _pntr_tcl_text, state},
+        {"textsize", _pntr_tcl_textsize, state},
+        {"font", _pntr_tcl_font, state},
+        {"image", _pntr_tcl_image, state},
+        {"size", _pntr_tcl_size, state},
+        {"flip", _pntr_tcl_flip, state},
+        {"rotate", _pntr_tcl_rotate, state},
+        {"scale", _pntr_tcl_scale, state},
+        {"crop", _pntr_tcl_crop, state},
+        {"screenshot", _pntr_tcl_screenshot, state},
+        {"ascii", _pntr_tcl_ascii, state},
+        {"assert", _pntr_tcl_assert, state},
+        {"ignore", _pntr_tcl_ignore, state},
+        {"source", _pntr_tcl_source, state},
     };
-    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
-        if (TCL_CreateCommand(state->tcl, commands[i].name, commands[i].func, state, NULL) != TCL_OK) {
-            pntr_unload_tcl(state);
-            return NULL;
-        }
+    if (TCL_CreateCommands(state->tcl, commands, (int)(sizeof(commands) / sizeof(commands[0]))) != TCL_OK) {
+        pntr_unload_tcl(state);
+        return NULL;
     }
     return state;
 }
@@ -1504,14 +1478,23 @@ PNTR_API void pntr_unload_tcl(pntr_tcl* tcl) {
     pntr_unload_font(tcl->defaultFont);
     pntr_unload_font(tcl->loadedFont);
     pntr_unload_memory(tcl->error);
-    pntr_unload_memory(tcl->located);
     pntr_unload_memory(tcl);
 }
 
 /**
- * Keeps a copy of the result as the error, for pntr_tcl_error().
+ * Keeps a copy of the result as the error, for pntr_tcl_error(). An error says where it is, like
+ * "face.tcl:3: ...", by the file it's in, even when that's a file that `source` ran, or by its line
+ * when it's in a script of more than one line that isn't a file.
  */
-static bool _pntr_tcl_finish(pntr_tcl* tcl, TCL_Result result) {
+static bool _pntr_tcl_finish(pntr_tcl* tcl, TCL_Result result, bool lines) {
+    int line = TCL_GetErrorLine(tcl->tcl);
+    const char* fileName = TCL_GetErrorName(tcl->tcl);
+    if (result == TCL_ERROR && line > 0 && fileName[0] != '\0') {
+        TCL_SetResultf(tcl->tcl, "%s:%d: %s", fileName, line, TCL_GetResult(tcl->tcl));
+    }
+    else if (result == TCL_ERROR && line > 0 && lines) {
+        TCL_SetResultf(tcl->tcl, "line %d: %s", line, TCL_GetResult(tcl->tcl));
+    }
     pntr_unload_memory(tcl->error);
     size_t length = strlen(TCL_GetResult(tcl->tcl));
     tcl->error = (char*)pntr_load_memory(length + 1);
@@ -1525,18 +1508,8 @@ PNTR_API bool pntr_tcl_eval(pntr_tcl* tcl, const char* script) {
     if (tcl == NULL || script == NULL) {
         return false;
     }
-    TCL_Result result = TCL_Eval(tcl->tcl, script);
-    if (result == TCL_ERROR) {
-        // The line, when there's more than one.
-        bool lines = false;
-        for (const char* c = script; *c != '\0' && !lines; c++) {
-            lines = *c == '\n';
-        }
-        if (lines) {
-            _pntr_tcl_locate(tcl, NULL);
-        }
-    }
-    return _pntr_tcl_finish(tcl, result);
+    TCL_Result result = _pntr_tcl_run(tcl, script, NULL);
+    return _pntr_tcl_finish(tcl, result, strchr(script, '\n') != NULL);
 }
 
 PNTR_API bool pntr_tcl_eval_named(pntr_tcl* tcl, const char* script, const char* fileName) {
@@ -1546,144 +1519,18 @@ PNTR_API bool pntr_tcl_eval_named(pntr_tcl* tcl, const char* script, const char*
     if (tcl == NULL || script == NULL) {
         return false;
     }
-    return _pntr_tcl_finish(tcl, _pntr_tcl_run(tcl, script, fileName));
+    return _pntr_tcl_finish(tcl, _pntr_tcl_run(tcl, script, fileName), true);
 }
 
 PNTR_API bool pntr_tcl_eval_file(pntr_tcl* tcl, const char* fileName) {
     if (tcl == NULL || fileName == NULL) {
         return false;
     }
-    return _pntr_tcl_finish(tcl, _pntr_tcl_run_file(tcl, fileName));
+    return _pntr_tcl_finish(tcl, _pntr_tcl_run_file(tcl, fileName), true);
 }
-
-// Completeness, which follows Tcl's parsing rules without evaluating anything, from tclsh in MicroTCL.
-
-static int _pntr_tcl_scan_script(const char** text, int nested);
-
-static int _pntr_tcl_is_space(char c) {
-    return c == ' ' || c == '\t' || c == '\r' || c == '\v' || c == '\f';
-}
-
-static int _pntr_tcl_is_word_end(char c, int nested) {
-    return c == '\0' || _pntr_tcl_is_space(c) || c == '\n' || c == ';' || (nested && c == ']');
-}
-
-/**
- * Skips a word, returning 0 if the script ends before the word does.
- */
-static int _pntr_tcl_scan_word(const char** text, int nested) {
-    const char* p = *text;
-    if (*p == '{') {
-        int depth = 1;
-        for (p++; depth > 0; p++) {
-            if (*p == '\0') {
-                return 0;
-            }
-            if (*p == '\\') {
-                if (*++p == '\0') {
-                    return 0;
-                }
-            }
-            else if (*p == '{') {
-                depth++;
-            }
-            else if (*p == '}') {
-                depth--;
-            }
-        }
-        *text = p;
-        return 1;
-    }
-
-    int quoted = *p == '"';
-    if (quoted) {
-        p++;
-    }
-    for (;;) {
-        if (quoted ? *p == '"' : _pntr_tcl_is_word_end(*p, nested)) {
-            break;
-        }
-        if (*p == '\0') {
-            return 0;
-        }
-        if (*p == '\\') {
-            if (*++p == '\0') {
-                return 0;
-            }
-            p++;
-        }
-        else if (*p == '[') {
-            p++;
-            if (!_pntr_tcl_scan_script(&p, 1)) {
-                return 0;
-            }
-        }
-        else {
-            p++;
-        }
-    }
-    *text = quoted ? p + 1 : p;
-    return 1;
-}
-
-/**
- * Skips the commands of a script, or of a [command substitution] up to its ].
- */
-static int _pntr_tcl_scan_script(const char** text, int nested) {
-    const char* p = *text;
-    for (;;) {
-        while (_pntr_tcl_is_space(*p) || *p == '\n' || *p == ';') {
-            p++;
-        }
-        if (*p == '\\') {
-            if (p[1] == '\0') {
-                return 0;
-            }
-            if (p[1] == '\n') {
-                p += 2;
-                continue;
-            }
-        }
-        if (*p == '\0') {
-            return !nested;
-        }
-        if (nested && *p == ']') {
-            *text = p + 1;
-            return 1;
-        }
-        if (*p == '#') {
-            while (*p != '\0' && *p != '\n') {
-                if (*p == '\\' && *++p == '\0') {
-                    return 0;
-                }
-                p++;
-            }
-            continue;
-        }
-        for (;;) {
-            while (_pntr_tcl_is_space(*p)) {
-                p++;
-            }
-            if (*p == '\\' && p[1] == '\n') {
-                p += 2;
-                continue;
-            }
-            if (*p == '\\' && p[1] == '\0') {
-                return 0;
-            }
-            if (*p == '\0' || *p == '\n' || *p == ';' || (nested && *p == ']')) {
-                break;
-            }
-            if (!_pntr_tcl_scan_word(&p, nested)) {
-                return 0;
-            }
-        }
-    }
-}
-
 
 PNTR_API bool pntr_tcl_is_complete(const char* script) {
-    return script != NULL && _pntr_tcl_scan_script(&script, 0) != 0;
+    return TCL_IsComplete(script) != 0;
 }
 
 PNTR_API const char* pntr_tcl_error(pntr_tcl* tcl) {

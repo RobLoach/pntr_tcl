@@ -15,10 +15,11 @@
 #include <emscripten.h>
 
 /**
- * Collects what puts prints, for pntr_tcl_web_output().
+ * Collects what puts prints, to stdout or stderr, for pntr_tcl_web_output().
  */
 static void pntr_tcl_web_puts(const char* text, size_t length);
 #define PNTR_TCL_PUTS(tcl, text, length) ((void)(tcl), pntr_tcl_web_puts((text), (length)))
+#define PNTR_TCL_PUTS_ERROR(tcl, text, length) ((void)(tcl), pntr_tcl_web_puts((text), (length)))
 
 #define PNTR_ENABLE_DEFAULT_FONT
 #define PNTR_ENABLE_TTF

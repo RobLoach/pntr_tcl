@@ -19,7 +19,7 @@ static void* test_malloc(size_t size) {
 
 #include "../pntr_tcl.h"
 
-// Capture what `puts` writes.
+// Capture what `puts` writes, with `puts stderr` marked with a !.
 static char test_output[64];
 static size_t test_output_length = 0;
 static void test_puts(pntr_tcl* tcl, const char* text, size_t length) {
@@ -29,8 +29,13 @@ static void test_puts(pntr_tcl* tcl, const char* text, size_t length) {
     }
     test_output[test_output_length] = '\0';
 }
+static void test_puts_error(pntr_tcl* tcl, const char* text, size_t length) {
+    test_puts(tcl, "!", 1);
+    test_puts(tcl, text, length);
+}
 
 #define PNTR_TCL_PUTS(tcl, text, length) test_puts((tcl), (text), (length))
+#define PNTR_TCL_PUTS_ERROR(tcl, text, length) test_puts_error((tcl), (text), (length))
 #define PNTR_TCL_IMPLEMENTATION
 #include "../pntr_tcl.h"
 
@@ -407,9 +412,17 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval_file(tcl, "resources/script_sources_error.tcl"), false);
         STREQUALS(pntr_tcl_error(tcl), "resources/script_error.tcl:3: invalid command name \"nope\"");
         EQUALS(pntr_tcl_eval(tcl, "catch {source resources/script_error.tcl} message; set message"), true);
+        STREQUALS(pntr_tcl_error(tcl), "invalid command name \"nope\"");
+        EQUALS(pntr_tcl_eval(tcl, "source resources/script_error.tcl"), false);
         STREQUALS(pntr_tcl_error(tcl), "resources/script_error.tcl:3: invalid command name \"nope\"");
         EQUALS(pntr_tcl_eval(tcl, "set a 1\nnope"), false);
         STREQUALS(pntr_tcl_error(tcl), "line 2: invalid command name \"nope\"");
+
+        // So does an error in a procedure that a sourced file defined, wherever it's called from.
+        EQUALS(pntr_tcl_eval_named(tcl, "source resources/script_proc.tcl\n\nfails", "main.tcl"), false);
+        STREQUALS(pntr_tcl_error(tcl), "resources/script_proc.tcl:4: invalid command name \"nope\"");
+        EQUALS(pntr_tcl_eval(tcl, "fails"), false);
+        STREQUALS(pntr_tcl_error(tcl), "resources/script_proc.tcl:4: invalid command name \"nope\"");
 
         EQUALS(pntr_tcl_eval_file(tcl, "resources/missing.tcl"), false);
         STREQUALS(pntr_tcl_error(tcl), "couldn't read file \"resources/missing.tcl\"");
@@ -478,6 +491,8 @@ MODULE(pntr_tcl, {
         pntr_tcl* tcl = pntr_load_tcl(pntr_gen_image_color(32, 16, PNTR_BLACK));
         EQUALS(pntr_tcl_eval(tcl, "lassign [size] w h; puts -nonewline [format \"%dx%d\" $w $h]; puts !"), true);
         STREQUALS(test_output, "32x16!\n");
+        EQUALS(pntr_tcl_eval(tcl, "puts -nonewline stderr oops; puts stdout ."), true);
+        STREQUALS(test_output, "32x16!\n!oops.\n");
         test_unload(tcl);
     });
 
@@ -526,6 +541,11 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_is_complete("clear \\"), false);
         EQUALS(pntr_tcl_is_complete("puts {\\}}"), true);
         EQUALS(pntr_tcl_is_complete(NULL), false);
+
+        // Brackets nested too deeply are left for the evaluation to report, rather than using up the stack.
+        static char deep[200001];
+        memset(deep, '[', sizeof(deep) - 1);
+        EQUALS(pntr_tcl_is_complete(deep), true);
     });
 
     IT("limits, so drawing stays fast", {

@@ -45,6 +45,7 @@ pntr_unload_tcl(tcl);
 | `pntr_tcl* pntr_load_tcl(pntr_image* image)` | Create an interpreter with the commands that draw on and check the image. |
 | `void pntr_unload_tcl(pntr_tcl* tcl)` | Unload an interpreter. The image is not unloaded. |
 | `bool pntr_tcl_eval(pntr_tcl* tcl, const char* script)` | Run a script. |
+| `bool pntr_tcl_eval_named(pntr_tcl* tcl, const char* script, const char* fileName)` | Run a script as if it were the file, so errors say where they are in it. |
 | `bool pntr_tcl_eval_file(pntr_tcl* tcl, const char* fileName)` | Run a script file. Files that it uses are relative to it. |
 | `const char* pntr_tcl_error(pntr_tcl* tcl)` | Get the last error, with where it is. |
 | `pntr_tcl* pntr_tcl_get(TCL* tcl)` | Get the `pntr_tcl` from within your own command. |
@@ -54,7 +55,9 @@ pntr_unload_tcl(tcl);
 
 Add your own commands to `pntr_tcl::tcl` with MicroTCL's `TCL_CreateCommand()`, keeping their data in `pntr_tcl::userData`. The commands that change the image's size, `size`, `rotate`, `scale` and `crop`, change it in place, so `pntr_tcl::image` stays the same pointer. Change `pntr_tcl::image` to draw on another image, `pntr_tcl::font` to change the font of `text`, and set `pntr_tcl::update` to have `assert image` update reference images.
 
-Define `PNTR_TCL_PUTS(tcl, text, length)` to send what `puts` prints somewhere other than stdout. MicroTCL's memory goes through pntr's, so `PNTR_MALLOC`, `PNTR_FREE` and `PNTR_MEMCPY` apply to it.
+Define `PNTR_TCL_PUTS(tcl, text, length)` to send what `puts` prints somewhere other than stdout, and `PNTR_TCL_PUTS_ERROR(tcl, text, length)` for what `puts stderr` prints. MicroTCL's memory goes through pntr's, so `PNTR_MALLOC`, `PNTR_FREE` and `PNTR_MEMCPY` apply to it.
+
+For a smaller build, [MicroTCL's switches](https://github.com/RobLoach/MicroTCL#c-standard-library) leave out the Tcl commands a project doesn't need, when defined before the implementation. Like `MICROTCL_NO_FORMAT`, `MICROTCL_NO_LIST_EXTRAS`, `MICROTCL_NO_STRING_IS` and `MICROTCL_NO_UPLEVEL`, or `MICROTCL_NO_MATH` to leave out `expr`'s math functions, like `sqrt()`, along with math.h and `-lm`.
 
 ## Commands
 
@@ -96,7 +99,7 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 | `assert pixel x y color ?tolerance?` | Fail unless the pixel is the color. |
 | `ignore x y width height`, `ignore none` | Have `assert image` ignore an area, like a clock, or stop ignoring them. |
 | `source file` | Run another script, relative to the one running. |
-| `puts ?-nonewline? text` | Print text, through PNTR_TCL_PUTS. |
+| `puts ?-nonewline? ?channel? text` | Print text, through PNTR_TCL_PUTS, or PNTR_TCL_PUTS_ERROR for `stderr`. |
 
 Files that `image`, `font`, `screenshot` and `assert image` use are relative to the script running, like with `source`, or to the current directory when no script file is running.
 
