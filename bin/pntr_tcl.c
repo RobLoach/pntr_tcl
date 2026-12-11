@@ -4,7 +4,7 @@
  *     pntr_tcl [--size=WIDTHxHEIGHT] [--update] [--limit=COMMANDS] [file.tcl ...]
  *
  * The image starts blank, at 256x256 unless --size says otherwise, and the size command can
- * change it. With --update, assert image saves the image as the reference. Each script, or each
+ * change it, either way up to PNTR_TCL_MAX_SIZE, 16384x16384 unless it's defined otherwise. With --update, assert image saves the image as the reference. Each script, or each
  * command from stdin, can run at most --limit commands, 1000000 unless it says otherwise, or 0
  * for no limit, so that one that never ends, like while 1 {}, fails rather than running forever.
  *
@@ -92,8 +92,12 @@ int main(int argc, char* argv[]) {
             char* end = NULL;
             long w = strtol(argv[i] + 7, &end, 10);
             long h = (end != NULL && *end == 'x') ? strtol(end + 1, &end, 10) : 0;
-            if (w <= 0 || h <= 0 || w > PNTR_TCL_MAX_INT || h > PNTR_TCL_MAX_INT || end == NULL || *end != '\0') {
+            if (end == NULL || *end != '\0' || w == 0 || h == 0) {
                 fprintf(stderr, "pntr_tcl: --size must be like 200x100\n");
+                return 1;
+            }
+            if (w < 1 || h < 1 || w > PNTR_TCL_MAX_SIZE || h > PNTR_TCL_MAX_SIZE) {
+                fprintf(stderr, "pntr_tcl: --size must be from 1x1 to %dx%d\n", PNTR_TCL_MAX_SIZE, PNTR_TCL_MAX_SIZE);
                 return 1;
             }
             width = (int)w;

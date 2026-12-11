@@ -107,7 +107,7 @@ Files that `image`, `font`, `screenshot` and `assert image` use are relative to 
 
 Colors are names like `red`, in any case, or hex like `#ff0000`, `#ff000080`, `#f00` and `#f008`. The names are pntr's: black, white, raywhite, gray, lightgray, darkgray, red, maroon, orange, yellow, gold, green, lime, darkgreen, skyblue, blue, darkblue, purple, violet, darkpurple, pink, magenta, beige, brown, darkbrown and blank. The tolerance is how far each color channel may be from the expected one, from 0 to 255. With `pntr_tcl::update` set, `assert image` saves the image to the file rather than comparing with it, which updates reference images.
 
-Numbers are from -1000000 to 1000000, which is far beyond any image, while keeping drawing fast. Thicknesses are from 1 to 64, ellipse radii and rounded corners are from 0 to 30000, and font sizes are from 1 to 256. Define `PNTR_TCL_MAX_INT`, `PNTR_TCL_MAX_THICKNESS`, `PNTR_TCL_MAX_ELLIPSE` or `PNTR_TCL_MAX_FONT_SIZE` to change them.
+Numbers are from -1000000 to 1000000, which is far beyond any image, while keeping drawing fast. Thicknesses are from 1 to 64, ellipse radii and rounded corners are from 0 to 30000, font sizes are from 1 to 256, and `size`, `scale` and `rotate` can make the image up to 16384x16384, which is 1 GiB of pixels, failing before they allocate it. Define `PNTR_TCL_MAX_INT`, `PNTR_TCL_MAX_THICKNESS`, `PNTR_TCL_MAX_ELLIPSE`, `PNTR_TCL_MAX_FONT_SIZE` or `PNTR_TCL_MAX_SIZE` to change them, like the sandbox does, which defines `PNTR_TCL_MAX_SIZE` as 4096.
 
 ## pntr_tcl
 

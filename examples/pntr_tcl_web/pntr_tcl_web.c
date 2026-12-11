@@ -8,6 +8,7 @@
  *
  *     pntr_tcl_web_run("clear red\nputs [size]", 256, 256);
  */
+#include <stdio.h> // snprintf()
 #include <stdlib.h> // realloc(), free()
 #include <string.h> // strlen(), memcpy()
 #include <unistd.h> // chdir()
@@ -25,6 +26,12 @@ static void pntr_tcl_web_puts(const char* text, size_t length);
 #define PNTR_ENABLE_TTF
 #define PNTR_IMPLEMENTATION
 #include "pntr.h"
+
+/**
+ * The widest and tallest the image can be, to start with or from size, scale or rotate, as the browser
+ * has less memory to spare, and JavaScript copies the pixels again to show them.
+ */
+#define PNTR_TCL_MAX_SIZE 4096
 
 #define PNTR_TCL_IMPLEMENTATION
 #include "pntr_tcl.h"
@@ -89,8 +96,10 @@ EMSCRIPTEN_KEEPALIVE int pntr_tcl_web_run(const char* script, int width, int hei
         pntr_tcl_web_set_error("couldn't find the samples");
         return 0;
     }
-    if (width <= 0 || height <= 0 || width > 4096 || height > 4096) {
-        pntr_tcl_web_set_error("the size must be from 1x1 to 4096x4096");
+    if (width <= 0 || height <= 0 || width > PNTR_TCL_MAX_SIZE || height > PNTR_TCL_MAX_SIZE) {
+        char error[64];
+        snprintf(error, sizeof(error), "the size must be from 1x1 to %dx%d", PNTR_TCL_MAX_SIZE, PNTR_TCL_MAX_SIZE);
+        pntr_tcl_web_set_error(error);
         return 0;
     }
     pntr_tcl_web_image = pntr_gen_image_color(width, height, PNTR_BLANK);
