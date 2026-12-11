@@ -53,7 +53,7 @@ pntr_unload_tcl(tcl);
 | `TCL_Result pntr_tcl_get_int(TCL* tcl, const char* text, int* value)` | Parse a whole number in your own command. |
 | `bool pntr_tcl_is_complete(const char* script)` | Whether a script is complete, with its braces, brackets and quotes closed, to read one a line at a time. |
 
-Add your own commands to `pntr_tcl::tcl` with MicroTCL's `TCL_CreateCommand()`, keeping their data in `pntr_tcl::userData`. The commands that change the image's size, `size`, `rotate`, `scale` and `crop`, change it in place, so `pntr_tcl::image` stays the same pointer. Change `pntr_tcl::image` to draw on another image, `pntr_tcl::font` to change the font of `text`, and set `pntr_tcl::update` to have `assert image` update reference images.
+Add your own commands to `pntr_tcl::tcl` with MicroTCL's `TCL_CreateCommand()`, keeping their data in `pntr_tcl::userData`. A command that returns `TCL_Stop()` ends the script successfully, along with any script that sourced it, so the eval functions return true with no error. The commands that change the image's size, `size`, `rotate`, `scale` and `crop`, change it in place, so `pntr_tcl::image` stays the same pointer. Change `pntr_tcl::image` to draw on another image, `pntr_tcl::font` to change the font of `text`, and set `pntr_tcl::update` to have `assert image` update reference images.
 
 Define `PNTR_TCL_PUTS(tcl, text, length)` to send what `puts` prints somewhere other than stdout, and `PNTR_TCL_PUTS_ERROR(tcl, text, length)` for what `puts stderr` prints. MicroTCL's memory goes through pntr's, so `PNTR_MALLOC`, `PNTR_FREE` and `PNTR_MEMCPY` apply to it.
 
@@ -118,7 +118,7 @@ pntr_tcl --size=200x200 face.tcl
 printf 'clear red\nscreenshot red.png\n' | pntr_tcl
 ```
 
-A file stops at its first error, saying where it is. From stdin, each command runs as soon as it's complete, and replies with a line, which is its result, or `error: stdin:3: ...` without stopping, so another program can drive it. A command left unfinished at the end is an error too, as is an option that isn't known. Each script, or command from stdin, can run at most `--limit` commands, 1000000 unless it says otherwise, or 0 for no limit, so that one that never ends, like `while 1 {}`, fails rather than running forever. With `--update`, `assert image` saves the image as the reference.
+A file stops at its first error, saying where it is. From stdin, each command runs as soon as it's complete, and replies with a line, which is its result, or `error: stdin:3: ...` without stopping, so another program can drive it. A command left unfinished at the end is an error too, as is an option that isn't known. An error in a file that a command sources says where it is in that file instead. `exit ?code?` stops there, without running any more files or commands, and ends with the code, 0 unless it says otherwise. Each script, or command from stdin, can run at most `--limit` commands, 1000000 unless it says otherwise, or 0 for no limit, so that one that never ends, like `while 1 {}`, fails rather than running forever. With `--update`, `assert image` saves the image as the reference.
 
 ## Build
 

@@ -63,6 +63,16 @@ static TCL_Result test_width(TCL* tcl, int argc, const char* argv[], void* userd
     return TCL_SetResultInt(tcl, pntr_tcl_get(tcl)->image->width);
 }
 
+/**
+ * Stops the script, like an exit command.
+ */
+static TCL_Result test_exit(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)argc;
+    (void)argv;
+    (void)userdata;
+    return TCL_Stop(tcl);
+}
+
 MODULE(pntr_tcl, {
     IT("pntr_load_tcl(), pntr_unload_tcl()", {
         EQUALS(pntr_load_tcl(NULL), NULL);
@@ -484,6 +494,32 @@ MODULE(pntr_tcl, {
         EQUALS(TCL_CreateCommand(tcl->tcl, "width", test_width, NULL, NULL), TCL_OK);
         EQUALS(pntr_tcl_eval(tcl, "expr {[width] * 2}"), true);
         STREQUALS(pntr_tcl_error(tcl), "64");
+        test_unload(tcl);
+    });
+
+    IT("a command that returns TCL_Stop()", {
+        pntr_tcl* tcl = test_tcl();
+        EQUALS(TCL_CreateCommand(tcl->tcl, "exit", test_exit, NULL, NULL), TCL_OK);
+        EQUALS(pntr_tcl_eval(tcl, "set a 1; catch {exit}; set a 2"), true);
+        STREQUALS(pntr_tcl_error(tcl), "");
+        EQUALS(pntr_tcl_eval(tcl, "set a"), true);
+        STREQUALS(pntr_tcl_error(tcl), "1");
+        EQUALS(pntr_tcl_eval_named(tcl, "set b 1\nexit\nnope", "sandbox.tcl"), true);
+        STREQUALS(pntr_tcl_error(tcl), "");
+        EQUALS(pntr_tcl_eval_file(tcl, "resources/script_exit.tcl"), true);
+        STREQUALS(pntr_tcl_error(tcl), "");
+        EQUALS(pntr_tcl_eval(tcl, "set stopped"), true);
+        STREQUALS(pntr_tcl_error(tcl), "1");
+
+        // It stops the script that sourced it too.
+        EQUALS(pntr_tcl_eval(tcl, "source resources/script_exit.tcl\nset after 1"), true);
+        STREQUALS(pntr_tcl_error(tcl), "");
+        EQUALS(pntr_tcl_eval(tcl, "info exists after"), true);
+        STREQUALS(pntr_tcl_error(tcl), "0");
+
+        // Running again works as before.
+        EQUALS(pntr_tcl_eval(tcl, "nope"), false);
+        STREQUALS(pntr_tcl_error(tcl), "invalid command name \"nope\"");
         test_unload(tcl);
     });
 

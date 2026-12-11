@@ -12,7 +12,10 @@
  * each running once it's complete, so another program can drive it: each replies with a line,
  * which is its result, or "error: stdin:3: ..." without stopping, and a command left unfinished
  * at the end is an error too. Either way, the exit code is 1 if anything failed, or an option
- * isn't known.
+ * isn't known. An error in a file that a command sources says where it is in that file instead.
+ *
+ * `exit ?code?` stops there, without running any more files or commands, and ends with the code,
+ * 0 unless it says otherwise.
  *
  *     pntr_tcl --size=200x200 face.tcl
  *     printf 'clear red\nscreenshot red.png\n' | pntr_tcl
@@ -28,6 +31,28 @@
 
 #define PNTR_TCL_IMPLEMENTATION
 #include "../pntr_tcl.h"
+
+/** Whether exit stopped the scripts, and the code it gave. */
+static bool exited = false;
+static int exitCode = 0;
+
+/**
+ * exit ?code?: Stops running scripts, ending with the code, 0 unless it says otherwise.
+ */
+static TCL_Result cli_exit(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    (void)userdata;
+    int code = 0;
+    if (TCL_CheckArgs(tcl, argc, 0, 1, "exit ?code?") != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (argc == 2 && TCL_ParseInt(tcl, argv[1], &code) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    // A non-zero code that POSIX would cut down to 0, like 256, is 1 instead.
+    exitCode = (code != 0 && code % 256 == 0) ? 1 : code;
+    exited = true;
+    return TCL_Stop(tcl);
+}
 
 /**
  * Runs the commands from stdin, each once it's complete, replying to each with a line.
@@ -77,36 +102,44 @@ static bool run_stdin(pntr_tcl* tcl) {
             break;
         }
 
-        // A source error already says which file and line it's on, so it's only given that location.
-        pntr_unload_memory(tcl->located);
-        tcl->located = NULL;
         if (ended) {
             // What's left at the end never finished, like a brace that isn't closed.
             succeeded = false;
             printf("error: stdin:%d: incomplete command\n", start);
+            break;
         }
-        else if (TCL_Eval(tcl->tcl, command) == TCL_OK) {
+
+        // Each command is named by the line it starts on, so an error says where it is in stdin, even
+        // from a procedure defined by an earlier command. One in a sourced file says where it is in that.
+        char name[32];
+        snprintf(name, sizeof(name), "stdin:%d", start);
+        TCL_Result result = TCL_EvalNamed(tcl->tcl, command, name);
+        if (result == TCL_STOP) {
+            break;
+        }
+        if (result == TCL_OK || result == TCL_RETURN) {
             printf("%s\n", TCL_GetResult(tcl->tcl));
         }
         else {
             succeeded = false;
-            const char* error = TCL_GetResult(tcl->tcl);
-            if (tcl->located != NULL && strcmp(error, tcl->located) == 0) {
-                printf("error: %s\n", error);
+            const char* errorName = TCL_GetErrorName(tcl->tcl);
+            int errorLine = TCL_GetErrorLine(tcl->tcl);
+            if (strncmp(errorName, "stdin:", 6) == 0) {
+                printf("error: stdin:%ld: %s\n", strtol(errorName + 6, NULL, 10) + errorLine - 1, TCL_GetResult(tcl->tcl));
+            }
+            else if (errorName[0] != '\0') {
+                printf("error: %s:%d: %s\n", errorName, errorLine, TCL_GetResult(tcl->tcl));
             }
             else {
-                int errorLine = TCL_GetErrorLine(tcl->tcl);
-                printf("error: stdin:%d: %s\n", start + ((errorLine > 0) ? errorLine - 1 : 0), error);
+                printf("error: stdin:%d: %s\n", start, TCL_GetResult(tcl->tcl));
             }
         }
         fflush(stdout);
         length = 0;
         command[0] = '\0';
         start = lines + 1;
-        if (ended) {
-            break;
-        }
     }
+    fflush(stdout);
     free(command);
     return succeeded;
 }
@@ -163,10 +196,16 @@ int main(int argc, char* argv[]) {
     }
     tcl->update = update;
     TCL_SetCommandLimit(tcl->tcl, (int)limit);
+    if (TCL_CreateCommand(tcl->tcl, "exit", cli_exit, NULL, NULL) != TCL_OK) {
+        fprintf(stderr, "pntr_tcl: out of memory\n");
+        pntr_unload_tcl(tcl);
+        pntr_unload_image(image);
+        return 1;
+    }
 
     bool succeeded = true;
     if (files > 0) {
-        for (int i = 1; i < argc && succeeded; i++) {
+        for (int i = 1; i < argc && succeeded && !exited; i++) {
             if (strncmp(argv[i], "--", 2) != 0) {
                 succeeded = pntr_tcl_eval_file(tcl, argv[i]);
             }
@@ -182,5 +221,8 @@ int main(int argc, char* argv[]) {
     }
     pntr_unload_tcl(tcl);
     pntr_unload_image(image);
+    if (exited) {
+        return exitCode;
+    }
     return succeeded ? 0 : 1;
 }

@@ -53,6 +53,28 @@ if (PNTR_TCL_BUILD_CLI)
         add_test(NAME pntr_tcl_cli_stdin_source COMMAND sh -c "printf 'set a 1\\nsource resources/script_sources_error.tcl\\n' | $<TARGET_FILE:pntr_tcl_cli>" WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
         set_tests_properties(pntr_tcl_cli_stdin_source PROPERTIES PASS_REGULAR_EXPRESSION "^1\nerror: resources/script_error.tcl:3: invalid command name \"nope\"\n$")
 
+        # An error from stdin is on its line in stdin, even in a procedure defined by an earlier command.
+        add_test(NAME pntr_tcl_cli_stdin_line COMMAND sh -c "printf 'set a 1\\n\\nnope\\n' | $<TARGET_FILE:pntr_tcl_cli>")
+        set_tests_properties(pntr_tcl_cli_stdin_line PROPERTIES PASS_REGULAR_EXPRESSION "^1\n\nerror: stdin:3: invalid command name \"nope\"\n$")
+        add_test(NAME pntr_tcl_cli_stdin_proc COMMAND sh -c "printf 'set a 1\\nproc fails {} {\\n    nope\\n}\\nfails\\n' | $<TARGET_FILE:pntr_tcl_cli>")
+        set_tests_properties(pntr_tcl_cli_stdin_proc PROPERTIES PASS_REGULAR_EXPRESSION "^1\n\nerror: stdin:3: invalid command name \"nope\"\n$")
+
+        # One in a sourced file, or a procedure it defines, is on its line in that file.
+        add_test(NAME pntr_tcl_cli_stdin_source_error COMMAND sh -c "printf 'set a 1\\nsource resources/script_error.tcl\\n' | $<TARGET_FILE:pntr_tcl_cli>" WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+        set_tests_properties(pntr_tcl_cli_stdin_source_error PROPERTIES PASS_REGULAR_EXPRESSION "^1\nerror: resources/script_error.tcl:3: invalid command name \"nope\"\n$")
+        add_test(NAME pntr_tcl_cli_stdin_source_proc COMMAND sh -c "printf 'source resources/script_proc.tcl\\n\\nfails\\n' | $<TARGET_FILE:pntr_tcl_cli>" WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+        set_tests_properties(pntr_tcl_cli_stdin_source_proc PROPERTIES PASS_REGULAR_EXPRESSION "^\n\nerror: resources/script_proc.tcl:4: invalid command name \"nope\"\n$")
+
+        # exit stops there, ending with its code.
+        add_test(NAME pntr_tcl_cli_stdin_exit COMMAND sh -c "printf 'puts a\\nexit 3\\nputs b\\n' | $<TARGET_FILE:pntr_tcl_cli>; echo exit $?")
+        set_tests_properties(pntr_tcl_cli_stdin_exit PROPERTIES PASS_REGULAR_EXPRESSION "^a\n\nexit 3\n$")
+        add_test(NAME pntr_tcl_cli_stdin_exit_usage COMMAND sh -c "printf 'exit nope\\nexit 1 2\\n' | $<TARGET_FILE:pntr_tcl_cli>; echo exit $?")
+        set_tests_properties(pntr_tcl_cli_stdin_exit_usage PROPERTIES PASS_REGULAR_EXPRESSION "^error: stdin:1: [^\n]*nope[^\n]*\nerror: stdin:2: [^\n]*exit \\?code\\?[^\n]*\nexit 1\n$")
+
+        # exit in a file stops the files after it.
+        add_test(NAME pntr_tcl_cli_exit_file COMMAND sh -c "$<TARGET_FILE:pntr_tcl_cli> resources/script_exit.tcl resources/script_error.tcl 2>&1; echo exit $?" WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+        set_tests_properties(pntr_tcl_cli_exit_file PROPERTIES PASS_REGULAR_EXPRESSION "^exit 0\n$")
+
         # A command left unfinished at the end fails, rather than being dropped.
         add_test(NAME pntr_tcl_cli_stdin_incomplete COMMAND sh -c "printf 'set a 1\\nclear {red\\n' | $<TARGET_FILE:pntr_tcl_cli>; echo exit $?")
         set_tests_properties(pntr_tcl_cli_stdin_incomplete PROPERTIES PASS_REGULAR_EXPRESSION "^1\nerror: stdin:2: incomplete command\nexit 1\n$")
