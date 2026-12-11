@@ -1151,8 +1151,8 @@ static TCL_Result _pntr_tcl_rotate(TCL* tcl, int argc, const char* argv[], void*
     if (!(degrees >= -(float)PNTR_TCL_MAX_INT && degrees <= (float)PNTR_TCL_MAX_INT)) {
         return TCL_Error(tcl, "degrees must be from -%d to %d", PNTR_TCL_MAX_INT, PNTR_TCL_MAX_INT);
     }
-    // Clockwise, like `arc`. pntr_image_rotate() says it turns clockwise, though positive degrees turn counterclockwise.
-    return _pntr_tcl_adopt(tcl, state, pntr_image_rotate(state->image, -degrees, filter));
+    // Clockwise, like `arc`.
+    return _pntr_tcl_adopt(tcl, state, pntr_image_rotate(state->image, degrees, filter));
 }
 
 static TCL_Result _pntr_tcl_scale(TCL* tcl, int argc, const char* argv[], void* userdata) {
