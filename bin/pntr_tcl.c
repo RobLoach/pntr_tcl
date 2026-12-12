@@ -32,15 +32,20 @@
 #define PNTR_TCL_IMPLEMENTATION
 #include "../pntr_tcl.h"
 
-/** Whether exit stopped the scripts, and the code it gave. */
-static bool exited = false;
-static int exitCode = 0;
+/**
+ * The command line tool's own state, kept in pntr_tcl::userData for its commands.
+ */
+typedef struct cli_state {
+    bool exited; /**< Whether exit stopped the scripts. */
+    int exitCode; /**< The code that exit gave. */
+} cli_state;
 
 /**
  * exit ?code?: Stops running scripts, ending with the code, 0 unless it says otherwise.
  */
 static TCL_Result cli_exit(TCL* tcl, int argc, const char* argv[], void* userdata) {
     (void)userdata;
+    cli_state* state = (cli_state*)pntr_tcl_get(tcl)->userData;
     int code = 0;
     if (TCL_CheckArgs(tcl, argc, 0, 1, "exit ?code?") != TCL_OK) {
         return TCL_ERROR;
@@ -49,8 +54,8 @@ static TCL_Result cli_exit(TCL* tcl, int argc, const char* argv[], void* userdat
         return TCL_ERROR;
     }
     // A non-zero code that POSIX would cut down to 0, like 256, is 1 instead.
-    exitCode = (code != 0 && code % 256 == 0) ? 1 : code;
-    exited = true;
+    state->exitCode = (code != 0 && code % 256 == 0) ? 1 : code;
+    state->exited = true;
     return TCL_Stop(tcl);
 }
 
@@ -194,6 +199,8 @@ int main(int argc, char* argv[]) {
         pntr_unload_image(image);
         return 1;
     }
+    cli_state state = { false, 0 };
+    tcl->userData = &state;
     tcl->update = update;
     TCL_SetCommandLimit(tcl->tcl, (int)limit);
     if (TCL_CreateCommand(tcl->tcl, "exit", cli_exit, NULL, NULL) != TCL_OK) {
@@ -205,7 +212,7 @@ int main(int argc, char* argv[]) {
 
     bool succeeded = true;
     if (files > 0) {
-        for (int i = 1; i < argc && succeeded && !exited; i++) {
+        for (int i = 1; i < argc && succeeded && !state.exited; i++) {
             if (strncmp(argv[i], "--", 2) != 0) {
                 succeeded = pntr_tcl_eval_file(tcl, argv[i]);
             }
@@ -221,8 +228,8 @@ int main(int argc, char* argv[]) {
     }
     pntr_unload_tcl(tcl);
     pntr_unload_image(image);
-    if (exited) {
-        return exitCode;
+    if (state.exited) {
+        return state.exitCode;
     }
     return succeeded ? 0 : 1;
 }
