@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>pntr_tcl sandbox</title>
+    <title>pntr_tcl</title>
     <meta name="description" content="Draw on an image with Tcl scripts, in the browser, with pntr_tcl.">
     <link rel="stylesheet" href="pico.min.css">
     <link rel="stylesheet" href="style.css">
@@ -12,7 +12,7 @@
     <header class="container">
         <nav>
             <ul>
-                <li><strong>pntr_tcl sandbox</strong></li>
+                <li><h1>pntr_tcl</h1></li>
             </ul>
             <ul>
                 <li><a href="#commands" id="commands-link">Commands</a></li>
@@ -26,9 +26,7 @@
                 <label for="sample">Sample
                     <select id="sample"></select>
                 </label>
-                <label for="script">Script
-                    <textarea id="script" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
-                </label>
+                <textarea id="script" aria-label="Script" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
                 <div role="group">
                     <button id="run" disabled>Run</button>
                     <button id="download" class="secondary" disabled>Download PNG</button>
