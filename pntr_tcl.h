@@ -126,6 +126,8 @@
  * For a script that isn't in a file, pntr_tcl_eval() runs it, and pntr_tcl_eval_named() runs it
  * as if it were a file, so errors say where they are in it, and the files it uses are relative to it.
  *
+ * A command that returns TCL_Stop() ends the script successfully, along with any script that sourced it.
+ *
  * Add your own commands to pntr_tcl::tcl with TCL_CreateCommand(), and get the pntr_tcl back
  * in them with pntr_tcl_get().
  *
@@ -242,7 +244,8 @@ PNTR_API void pntr_unload_tcl(pntr_tcl* tcl);
  * @param tcl The interpreter.
  * @param script The script.
  *
- * @return True on success. On failure, pntr_tcl_error() says what failed, and where.
+ * @return True on success. On failure, pntr_tcl_error() says what failed, and where. A command that
+ *         returns TCL_Stop() ends the script successfully.
  */
 PNTR_API bool pntr_tcl_eval(pntr_tcl* tcl, const char* script);
 
@@ -254,7 +257,8 @@ PNTR_API bool pntr_tcl_eval(pntr_tcl* tcl, const char* script);
  * @param script The script.
  * @param fileName The file that the script is as if it were, or NULL to evaluate it like pntr_tcl_eval().
  *
- * @return True on success. On failure, pntr_tcl_error() says what failed, and where.
+ * @return True on success. On failure, pntr_tcl_error() says what failed, and where. A command that
+ *         returns TCL_Stop() ends the script successfully.
  */
 PNTR_API bool pntr_tcl_eval_named(pntr_tcl* tcl, const char* script, const char* fileName);
 
@@ -264,7 +268,8 @@ PNTR_API bool pntr_tcl_eval_named(pntr_tcl* tcl, const char* script, const char*
  * @param tcl The interpreter.
  * @param fileName The file to run.
  *
- * @return True on success. On failure, pntr_tcl_error() says what failed, and where.
+ * @return True on success. On failure, pntr_tcl_error() says what failed, and where. A command that
+ *         returns TCL_Stop() ends the script successfully.
  */
 PNTR_API bool pntr_tcl_eval_file(pntr_tcl* tcl, const char* fileName);
 
@@ -1495,13 +1500,15 @@ static bool _pntr_tcl_finish(pntr_tcl* tcl, TCL_Result result, bool lines) {
     else if (result == TCL_ERROR && line > 0 && lines) {
         TCL_SetResultf(tcl->tcl, "line %d: %s", line, TCL_GetResult(tcl->tcl));
     }
+    // A command that returns TCL_Stop() ends the script on purpose, which isn't an error.
+    const char* error = (result == TCL_STOP) ? "" : TCL_GetResult(tcl->tcl);
     pntr_unload_memory(tcl->error);
-    size_t length = strlen(TCL_GetResult(tcl->tcl));
+    size_t length = strlen(error);
     tcl->error = (char*)pntr_load_memory(length + 1);
     if (tcl->error != NULL) {
-        memcpy(tcl->error, TCL_GetResult(tcl->tcl), length + 1);
+        memcpy(tcl->error, error, length + 1);
     }
-    return result == TCL_OK;
+    return result == TCL_OK || result == TCL_STOP;
 }
 
 PNTR_API bool pntr_tcl_eval(pntr_tcl* tcl, const char* script) {

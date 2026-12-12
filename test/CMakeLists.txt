@@ -38,6 +38,12 @@ if (PNTR_TCL_BUILD_CLI)
     # A size too big for an int fails, rather than wrapping around.
     add_test(NAME pntr_tcl_cli_size_overflow COMMAND pntr_tcl_cli --size=4294967297x10)
     set_tests_properties(pntr_tcl_cli_size_overflow PROPERTIES PASS_REGULAR_EXPRESSION "--size must be like 200x100")
+
+    # An option that isn't known fails, rather than being taken as a file and skipped.
+    add_test(NAME pntr_tcl_cli_unknown_option COMMAND pntr_tcl_cli --sizee=10x10)
+    set_tests_properties(pntr_tcl_cli_unknown_option PROPERTIES PASS_REGULAR_EXPRESSION "pntr_tcl: unknown option \"--sizee=10x10\"")
+    add_test(NAME pntr_tcl_cli_help COMMAND pntr_tcl_cli --help)
+    set_tests_properties(pntr_tcl_cli_help PROPERTIES PASS_REGULAR_EXPRESSION "^pntr_tcl \\[--size=WIDTHxHEIGHT\\]")
     if (UNIX)
         # Each command from stdin replies with a line, its result or its error, without stopping.
         add_test(NAME pntr_tcl_cli_stdin COMMAND sh -c "printf 'clear red\\nputs [size]\\nassert pixel 0 0 white\\nproc twice {n} {\\n    expr {$n * 2}\\n}\\ntwice 21\\n' | $<TARGET_FILE:pntr_tcl_cli>")
@@ -46,5 +52,39 @@ if (PNTR_TCL_BUILD_CLI)
         # A script that never ends stops at the limit.
         add_test(NAME pntr_tcl_cli_limit COMMAND sh -c "printf 'while 1 {}\\n' | $<TARGET_FILE:pntr_tcl_cli> --limit=1000")
         set_tests_properties(pntr_tcl_cli_limit PROPERTIES PASS_REGULAR_EXPRESSION "^error: stdin:1: command count limit exceeded\n$")
+
+        # A source error is only given its own location, even from a source within a source.
+        add_test(NAME pntr_tcl_cli_stdin_source COMMAND sh -c "printf 'set a 1\\nsource resources/script_sources_error.tcl\\n' | $<TARGET_FILE:pntr_tcl_cli>" WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+        set_tests_properties(pntr_tcl_cli_stdin_source PROPERTIES PASS_REGULAR_EXPRESSION "^1\nerror: resources/script_error.tcl:3: invalid command name \"nope\"\n$")
+
+        # An error from stdin is on its line in stdin, even in a procedure defined by an earlier command.
+        add_test(NAME pntr_tcl_cli_stdin_line COMMAND sh -c "printf 'set a 1\\n\\nnope\\n' | $<TARGET_FILE:pntr_tcl_cli>")
+        set_tests_properties(pntr_tcl_cli_stdin_line PROPERTIES PASS_REGULAR_EXPRESSION "^1\n\nerror: stdin:3: invalid command name \"nope\"\n$")
+        add_test(NAME pntr_tcl_cli_stdin_proc COMMAND sh -c "printf 'set a 1\\nproc fails {} {\\n    nope\\n}\\nfails\\n' | $<TARGET_FILE:pntr_tcl_cli>")
+        set_tests_properties(pntr_tcl_cli_stdin_proc PROPERTIES PASS_REGULAR_EXPRESSION "^1\n\nerror: stdin:3: invalid command name \"nope\"\n$")
+
+        # One in a sourced file, or a procedure it defines, is on its line in that file.
+        add_test(NAME pntr_tcl_cli_stdin_source_error COMMAND sh -c "printf 'set a 1\\nsource resources/script_error.tcl\\n' | $<TARGET_FILE:pntr_tcl_cli>" WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+        set_tests_properties(pntr_tcl_cli_stdin_source_error PROPERTIES PASS_REGULAR_EXPRESSION "^1\nerror: resources/script_error.tcl:3: invalid command name \"nope\"\n$")
+        add_test(NAME pntr_tcl_cli_stdin_source_proc COMMAND sh -c "printf 'source resources/script_proc.tcl\\n\\nfails\\n' | $<TARGET_FILE:pntr_tcl_cli>" WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+        set_tests_properties(pntr_tcl_cli_stdin_source_proc PROPERTIES PASS_REGULAR_EXPRESSION "^\n\nerror: resources/script_proc.tcl:4: invalid command name \"nope\"\n$")
+
+        # exit stops there, ending with its code.
+        add_test(NAME pntr_tcl_cli_stdin_exit COMMAND sh -c "printf 'puts a\\nexit 3\\nputs b\\n' | $<TARGET_FILE:pntr_tcl_cli>; echo exit $?")
+        set_tests_properties(pntr_tcl_cli_stdin_exit PROPERTIES PASS_REGULAR_EXPRESSION "^a\n\nexit 3\n$")
+        add_test(NAME pntr_tcl_cli_stdin_exit_usage COMMAND sh -c "printf 'exit nope\\nexit 1 2\\n' | $<TARGET_FILE:pntr_tcl_cli>; echo exit $?")
+        set_tests_properties(pntr_tcl_cli_stdin_exit_usage PROPERTIES PASS_REGULAR_EXPRESSION "^error: stdin:1: [^\n]*nope[^\n]*\nerror: stdin:2: [^\n]*exit \\?code\\?[^\n]*\nexit 1\n$")
+
+        # exit in a file stops the files after it.
+        add_test(NAME pntr_tcl_cli_exit_file COMMAND sh -c "$<TARGET_FILE:pntr_tcl_cli> resources/script_exit.tcl resources/script_error.tcl 2>&1; echo exit $?" WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+        set_tests_properties(pntr_tcl_cli_exit_file PROPERTIES PASS_REGULAR_EXPRESSION "^exit 0\n$")
+
+        # A command left unfinished at the end fails, rather than being dropped.
+        add_test(NAME pntr_tcl_cli_stdin_incomplete COMMAND sh -c "printf 'set a 1\\nclear {red\\n' | $<TARGET_FILE:pntr_tcl_cli>; echo exit $?")
+        set_tests_properties(pntr_tcl_cli_stdin_incomplete PROPERTIES PASS_REGULAR_EXPRESSION "^1\nerror: stdin:2: incomplete command\nexit 1\n$")
+
+        # A line longer than the buffer is still counted as one line.
+        add_test(NAME pntr_tcl_cli_stdin_long_line COMMAND sh -c "printf 'set a %05000d\\nnope\\n' 0 | $<TARGET_FILE:pntr_tcl_cli>")
+        set_tests_properties(pntr_tcl_cli_stdin_long_line PROPERTIES PASS_REGULAR_EXPRESSION "\nerror: stdin:2: invalid command name \"nope\"\n$")
     endif()
 endif()
