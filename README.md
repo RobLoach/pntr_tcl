@@ -69,8 +69,8 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 | `pixel x y ?color?` | Draw a pixel, or get the color of one in the image, like `#e62937ff`. |
 | `rect x y width height color ?thickness?` | Draw a rectangle outline. |
 | `fillrect x y width height color` | Draw a filled rectangle. |
-| `roundrect x y width height radius color ?thickness?` | Draw a rounded rectangle outline. |
-| `fillroundrect x y width height radius color` | Draw a filled rounded rectangle. |
+| `roundrect x y width height radius color ?thickness?` | Draw a rounded rectangle outline, with one corner radius, or four like `{topLeft topRight bottomRight bottomLeft}`. |
+| `fillroundrect x y width height radius color` | Draw a filled rounded rectangle, with one corner radius or four. |
 | `line x1 y1 x2 y2 color ?thickness?` | Draw a line. |
 | `polyline color ?thickness? x1 y1 x2 y2 ...` | Draw connected lines. |
 | `triangle x1 y1 x2 y2 x3 y3 color ?thickness?` | Draw a triangle outline. |
@@ -82,6 +82,7 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 | `ellipse x y radiusX radiusY color ?thickness?` | Draw an ellipse outline. |
 | `fillellipse x y radiusX radiusY color` | Draw a filled ellipse. |
 | `arc x y radius start end color ?thickness?` | Draw an arc, in degrees clockwise from the right. |
+| `fillarc x y radius start end color` | Draw a filled pie slice, with the same angles as `arc`. |
 | `gradient x y width height topLeft topRight bottomLeft bottomRight` | Draw a rectangle blending between its corner colors. |
 | `text x y color text` | Draw text with pntr_tcl::font, or the default font. |
 | `textsize text` | Get how big text is when drawn, as "width height". |

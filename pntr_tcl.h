@@ -74,8 +74,8 @@
  * | `pixel x y ?color?` | Draw a pixel, or get the color of one in the image, like `#e62937ff`. |
  * | `rect x y width height color ?thickness?` | Draw a rectangle outline. |
  * | `fillrect x y width height color` | Draw a filled rectangle. |
- * | `roundrect x y width height radius color ?thickness?` | Draw a rounded rectangle outline. |
- * | `fillroundrect x y width height radius color` | Draw a filled rounded rectangle. |
+ * | `roundrect x y width height radius color ?thickness?` | Draw a rounded rectangle outline, with one corner radius, or four like `{topLeft topRight bottomRight bottomLeft}`. |
+ * | `fillroundrect x y width height radius color` | Draw a filled rounded rectangle, with one corner radius or four. |
  * | `line x1 y1 x2 y2 color ?thickness?` | Draw a line. |
  * | `polyline color ?thickness? x1 y1 x2 y2 ...` | Draw connected lines. |
  * | `triangle x1 y1 x2 y2 x3 y3 color ?thickness?` | Draw a triangle outline. |
@@ -87,6 +87,7 @@
  * | `ellipse x y radiusX radiusY color ?thickness?` | Draw an ellipse outline. |
  * | `fillellipse x y radiusX radiusY color` | Draw a filled ellipse. |
  * | `arc x y radius start end color ?thickness?` | Draw an arc, in degrees clockwise from the right. |
+ * | `fillarc x y radius start end color` | Draw a filled pie slice, with the same angles as `arc`. |
  * | `gradient x y width height topLeft topRight bottomLeft bottomRight` | Draw a rectangle blending between its corner colors. |
  * | `text x y color text` | Draw text with pntr_tcl::font, or the default font. |
  * | `textsize text` | Get how big text is when drawn, as "width height". |
@@ -373,19 +374,10 @@ PNTR_API bool pntr_tcl_is_complete(const char* script);
     #endif
 #endif
 
-// Sine and cosine for arcs, from pntr when its implementation is here, or math.h otherwise.
-#if defined(PNTR_SINF) && defined(PNTR_COSF)
-    #define PNTR_TCL_SINF PNTR_SINF
-    #define PNTR_TCL_COSF PNTR_COSF
-#else
-    #include <math.h> // sinf(), cosf()
-    #define PNTR_TCL_SINF sinf
-    #define PNTR_TCL_COSF cosf
-#endif
 #define PNTR_TCL_PI 3.14159265f
 
 /**
- * The most points an arc is drawn with, and the most a polygon can have.
+ * The most points a polygon can have, and one more than the most segments an arc is drawn with.
  */
 #define PNTR_TCL_MAX_POINTS 512
 
@@ -521,17 +513,6 @@ static TCL_Result _pntr_tcl_ints(TCL* tcl, const char* argv[], int first, int co
 }
 
 /**
- * Adds an offset to a position, rounded to the nearest whole number, and clamped so that a huge
- * radius can't overflow.
- */
-static int _pntr_tcl_offset(int base, float offset) {
-    float limit = (float)PNTR_TCL_MAX_INT;
-    offset = (offset > limit) ? limit : (offset < -limit) ? -limit : offset;
-    long long value = (long long)base + ((offset >= 0.0f) ? (long long)(offset + 0.5f) : -(long long)(-offset + 0.5f));
-    return (value > PNTR_TCL_MAX_INT) ? PNTR_TCL_MAX_INT : (value < -PNTR_TCL_MAX_INT) ? -PNTR_TCL_MAX_INT : (int)value;
-}
-
-/**
  * Whether the two colors are within the tolerance of each other, for every channel.
  */
 static bool _pntr_tcl_colors_match(pntr_color a, pntr_color b, int tolerance) {
@@ -659,23 +640,88 @@ static TCL_Result _pntr_tcl_fillrect(TCL* tcl, int argc, const char* argv[], voi
     return TCL_OK;
 }
 
-static TCL_Result _pntr_tcl_roundrect(TCL* tcl, int argc, const char* argv[], void* userdata) {
-    int v[5], thickness;
-    pntr_color color;
-    if (_pntr_tcl_shape(tcl, argc, argv, 5, true, "roundrect x y width height radius color ?thickness?", v, &color, &thickness) != TCL_OK || _pntr_tcl_corner_radius(tcl, v[4]) != TCL_OK) {
+/**
+ * Parses "name x y width height radius color ?thickness?", for roundrect and fillroundrect. The
+ * radius is one for every corner, or a list of four, like CSS: {topLeft topRight bottomRight bottomLeft}.
+ */
+static TCL_Result _pntr_tcl_roundrect_args(TCL* tcl, int argc, const char* argv[], bool thick, const char* usage, int* v, int* radii, pntr_color* color, int* thickness) {
+    *thickness = 1;
+    if (TCL_CheckArgs(tcl, argc, 6, thick ? 7 : 6, usage) != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 4, v) != TCL_OK) {
         return TCL_ERROR;
     }
-    pntr_draw_rectangle_thick_rounded(((pntr_tcl*)userdata)->image, v[0], v[1], v[2], v[3], v[4], v[4], v[4], v[4], thickness, color);
+    int count = 0;
+    char** items = TCL_SplitList(tcl, argv[5], &count);
+    if (items == NULL) {
+        return TCL_ERROR;
+    }
+    TCL_Result result = TCL_OK;
+    if (count != 1 && count != 4) {
+        result = TCL_Error(tcl, "radius must be one radius or four, like {topLeft topRight bottomRight bottomLeft}, but got \"%s\"", argv[5]);
+    }
+    for (int i = 0; i < 4 && result == TCL_OK; i++) {
+        result = pntr_tcl_get_int(tcl, items[count == 4 ? i : 0], &radii[i]);
+        if (result == TCL_OK) {
+            result = _pntr_tcl_corner_radius(tcl, radii[i]);
+        }
+    }
+    TCL_Free(items);
+    if (result != TCL_OK || pntr_tcl_get_color(tcl, argv[6], color) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (argc > 7) {
+        return _pntr_tcl_thickness(tcl, argv[7], thickness);
+    }
+    return TCL_OK;
+}
+
+static TCL_Result _pntr_tcl_roundrect(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    int v[4], radii[4], thickness;
+    pntr_color color;
+    if (_pntr_tcl_roundrect_args(tcl, argc, argv, true, "roundrect x y width height radius color ?thickness?", v, radii, &color, &thickness) != TCL_OK) {
+        return TCL_ERROR;
+    }
+
+    // pntr's corners go top left, top right, bottom left, then bottom right.
+    pntr_draw_rectangle_thick_rounded(((pntr_tcl*)userdata)->image, v[0], v[1], v[2], v[3], radii[0], radii[1], radii[3], radii[2], thickness, color);
     return TCL_OK;
 }
 
 static TCL_Result _pntr_tcl_fillroundrect(TCL* tcl, int argc, const char* argv[], void* userdata) {
-    int v[5], thickness;
+    int v[4], radii[4], thickness;
     pntr_color color;
-    if (_pntr_tcl_shape(tcl, argc, argv, 5, false, "fillroundrect x y width height radius color", v, &color, &thickness) != TCL_OK || _pntr_tcl_corner_radius(tcl, v[4]) != TCL_OK) {
+    if (_pntr_tcl_roundrect_args(tcl, argc, argv, false, "fillroundrect x y width height radius color", v, radii, &color, &thickness) != TCL_OK) {
         return TCL_ERROR;
     }
-    pntr_draw_rectangle_rounded_fill(((pntr_tcl*)userdata)->image, v[0], v[1], v[2], v[3], v[4], color);
+    pntr_image* image = ((pntr_tcl*)userdata)->image;
+    if (radii[0] == radii[1] && radii[1] == radii[2] && radii[2] == radii[3]) {
+        pntr_draw_rectangle_rounded_fill(image, v[0], v[1], v[2], v[3], radii[0], color);
+        return TCL_OK;
+    }
+
+    // pntr_draw_rectangle_rounded_fill() takes one radius, so each quarter of the rectangle is
+    // filled on its own, clipped to it, with its corner's radius. pntr keeps a corner within the
+    // half of the rectangle it's in, so each corner is the same as roundrect's outline of it.
+    pntr_rectangle clip = image->clip;
+    int halfWidth = (v[2] + 1) / 2;
+    int halfHeight = (v[3] + 1) / 2;
+    int quarters[4][4] = {
+        {v[0], v[1], halfWidth, halfHeight}, // Top left
+        {v[0] + halfWidth, v[1], v[2] - halfWidth, halfHeight}, // Top right
+        {v[0] + halfWidth, v[1] + halfHeight, v[2] - halfWidth, v[3] - halfHeight}, // Bottom right
+        {v[0], v[1] + halfHeight, halfWidth, v[3] - halfHeight}, // Bottom left
+    };
+    for (int i = 0; i < 4; i++) {
+        // The quarter's part of the clip. An empty one is skipped, as pntr ignores an empty clip.
+        int left = PNTR_MAX(quarters[i][0], clip.x);
+        int top = PNTR_MAX(quarters[i][1], clip.y);
+        int right = PNTR_MIN(quarters[i][0] + quarters[i][2], clip.x + clip.width);
+        int bottom = PNTR_MIN(quarters[i][1] + quarters[i][3], clip.y + clip.height);
+        if (left < right && top < bottom) {
+            pntr_image_set_clip(image, left, top, right - left, bottom - top);
+            pntr_draw_rectangle_rounded_fill(image, v[0], v[1], v[2], v[3], radii[i], color);
+        }
+    }
+    image->clip = clip;
     return TCL_OK;
 }
 
@@ -797,33 +843,56 @@ static TCL_Result _pntr_tcl_fillpolygon(TCL* tcl, int argc, const char* argv[], 
     return _pntr_tcl_points(tcl, argc, argv, (pntr_tcl*)userdata, 3, false, 2, "fillpolygon color x1 y1 x2 y2 x3 y3 ...");
 }
 
-static TCL_Result _pntr_tcl_arc(TCL* tcl, int argc, const char* argv[], void* userdata) {
-    int v[2] = {0, 0};
-    float radius = 0.0f;
-    float start = 0.0f;
-    float end = 0.0f;
-    pntr_color color = PNTR_BLANK;
-    int thickness = 1;
-    if (TCL_CheckArgs(tcl, argc, 6, 7, "arc x y radius start end color ?thickness?") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK ||
-        TCL_ParseFloat(tcl, argv[3], &radius) != TCL_OK || TCL_ParseFloat(tcl, argv[4], &start) != TCL_OK || TCL_ParseFloat(tcl, argv[5], &end) != TCL_OK ||
-        pntr_tcl_get_color(tcl, argv[6], &color) != TCL_OK || (argc > 7 && _pntr_tcl_thickness(tcl, argv[7], &thickness) != TCL_OK)) {
+/**
+ * Parses "name x y radius start end color ?thickness?", for arc and fillarc. A sweep past a whole
+ * turn is cut to one, since the rest would only draw over it again. The segments are about two
+ * pixels of the arc apart, since pntr picks at most PNTR_MAX_ARC_SEGMENTS, which a big arc shows.
+ */
+static TCL_Result _pntr_tcl_arc_args(TCL* tcl, int argc, const char* argv[], bool thick, const char* usage, int* v, float* radius, float* start, float* end, int* segments, pntr_color* color, int* thickness) {
+    *thickness = 1;
+    if (TCL_CheckArgs(tcl, argc, 6, thick ? 7 : 6, usage) != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK ||
+        TCL_ParseFloat(tcl, argv[3], radius) != TCL_OK || TCL_ParseFloat(tcl, argv[4], start) != TCL_OK || TCL_ParseFloat(tcl, argv[5], end) != TCL_OK ||
+        pntr_tcl_get_color(tcl, argv[6], color) != TCL_OK || (argc > 7 && _pntr_tcl_thickness(tcl, argv[7], thickness) != TCL_OK)) {
         return TCL_ERROR;
     }
-    if (!(radius >= 0.0f && radius <= (float)PNTR_TCL_MAX_INT)) {
+    if (!(*radius >= 0.0f && *radius <= (float)PNTR_TCL_MAX_INT)) {
         return TCL_Error(tcl, "radius must be from 0 to %d", PNTR_TCL_MAX_INT);
     }
 
-    // Points along the arc, about two pixels apart, from the start to the end angle inclusive.
-    float sweep = (end > start) ? end - start : start - end;
-    float length = radius * sweep * PNTR_TCL_PI / 180.0f / 2.0f;
-    int segments = (length < (float)(PNTR_TCL_MAX_POINTS - 5)) ? (int)length + 4 : PNTR_TCL_MAX_POINTS - 1;
-    pntr_vector points[PNTR_TCL_MAX_POINTS];
-    for (int i = 0; i <= segments; i++) {
-        float angle = (start + (end - start) * (float)i / (float)segments) * PNTR_TCL_PI / 180.0f;
-        points[i].x = _pntr_tcl_offset(v[0], radius * PNTR_TCL_COSF(angle));
-        points[i].y = _pntr_tcl_offset(v[1], radius * PNTR_TCL_SINF(angle));
+    // Larger angles would overflow pntr's conversion to radians.
+    float limit = (float)PNTR_TCL_MAX_INT;
+    if (*start < -limit || *start > limit || *end < -limit || *end > limit) {
+        return TCL_Error(tcl, "angles must be from -%d to %d", PNTR_TCL_MAX_INT, PNTR_TCL_MAX_INT);
     }
-    pntr_draw_polyline_thick(((pntr_tcl*)userdata)->image, points, segments + 1, thickness, color);
+    *end = (*end - *start > 360.0f) ? *start + 360.0f : (*start - *end > 360.0f) ? *start - 360.0f : *end;
+
+    float sweep = (*end > *start) ? *end - *start : *start - *end;
+    float halfLength = *radius * sweep * PNTR_TCL_PI / 180.0f / 2.0f;
+    *segments = (halfLength < (float)(PNTR_TCL_MAX_POINTS - 2)) ? (int)halfLength + 1 : PNTR_TCL_MAX_POINTS - 1;
+    return TCL_OK;
+}
+
+static TCL_Result _pntr_tcl_arc(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    int v[2], segments, thickness;
+    float radius, start, end;
+    pntr_color color;
+    if (_pntr_tcl_arc_args(tcl, argc, argv, true, "arc x y radius start end color ?thickness?", v, &radius, &start, &end, &segments, &color, &thickness) != TCL_OK) {
+        return TCL_ERROR;
+    }
+
+    // pntr_draw_arc() only paints points along the arc, so even a thin one is drawn as lines.
+    pntr_draw_arc_thick(((pntr_tcl*)userdata)->image, v[0], v[1], radius, start, end, segments, thickness, color);
+    return TCL_OK;
+}
+
+static TCL_Result _pntr_tcl_fillarc(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    int v[2], segments, thickness;
+    float radius, start, end;
+    pntr_color color;
+    if (_pntr_tcl_arc_args(tcl, argc, argv, false, "fillarc x y radius start end color", v, &radius, &start, &end, &segments, &color, &thickness) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    pntr_draw_arc_fill(((pntr_tcl*)userdata)->image, v[0], v[1], radius, start, end, segments, color);
     return TCL_OK;
 }
 
@@ -1447,6 +1516,7 @@ PNTR_API pntr_tcl* pntr_load_tcl(pntr_image* image) {
         {"ellipse", _pntr_tcl_ellipse, state},
         {"fillellipse", _pntr_tcl_fillellipse, state},
         {"arc", _pntr_tcl_arc, state},
+        {"fillarc", _pntr_tcl_fillarc, state},
         {"gradient", _pntr_tcl_gradient, state},
         {"text", _pntr_tcl_text, state},
         {"textsize", _pntr_tcl_textsize, state},

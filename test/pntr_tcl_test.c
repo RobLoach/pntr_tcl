@@ -166,6 +166,140 @@ MODULE(pntr_tcl, {
         test_unload(tcl);
     });
 
+    IT("arcs", {
+        pntr_tcl* tcl = test_tcl();
+
+        // Three quarters of a circle, thin then thick, has no gaps, from the right, through the bottom, to the top.
+        for (int thickness = 1; thickness <= 3; thickness += 2) {
+            char script[64];
+            snprintf(script, sizeof(script), "size 32 32; clear black; arc 16 16 10 0 270 white %d", thickness);
+            EQUALS(pntr_tcl_eval(tcl, script), true);
+            EQUALS(pntr_image_get_color(tcl->image, 26, 16).value, PNTR_WHITE.value);
+            EQUALS(pntr_image_get_color(tcl->image, 16, 26).value, PNTR_WHITE.value);
+            EQUALS(pntr_image_get_color(tcl->image, 6, 16).value, PNTR_WHITE.value);
+            EQUALS(pntr_image_get_color(tcl->image, 16, 6).value, PNTR_WHITE.value);
+            EQUALS(pntr_image_get_color(tcl->image, 23, 9).value, PNTR_BLACK.value);
+
+            // Every pixel of the arc is reached from its start, through its neighbors.
+            static bool seen[32][32];
+            int stack[32 * 32][2];
+            int painted = 0, reached = 0, top = 0;
+            memset(seen, 0, sizeof(seen));
+            for (int y = 0; y < 32; y++) {
+                for (int x = 0; x < 32; x++) {
+                    painted += pntr_image_get_color(tcl->image, x, y).value == PNTR_WHITE.value;
+                }
+            }
+            stack[top][0] = 26;
+            stack[top++][1] = 16;
+            seen[16][26] = true;
+            while (top > 0) {
+                int x = stack[--top][0], y = stack[top][1];
+                reached++;
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int nx = x + dx, ny = y + dy;
+                        if (nx >= 0 && ny >= 0 && nx < 32 && ny < 32 && !seen[ny][nx] && pntr_image_get_color(tcl->image, nx, ny).value == PNTR_WHITE.value) {
+                            seen[ny][nx] = true;
+                            stack[top][0] = nx;
+                            stack[top++][1] = ny;
+                        }
+                    }
+                }
+            }
+            EQUALS(reached, painted);
+            GREATER(painted, 40 * thickness);
+        }
+
+        // A big arc gets more segments than pntr would pick, so it stays round between them.
+        // With pntr's 64, the chord around 0 degrees would cut a pixel inside the circle.
+        EQUALS(pntr_tcl_eval(tcl, "clear black; arc -990 16 1000 -2.8125 357.1875 white"), true);
+        EQUALS(pntr_image_get_color(tcl->image, 10, 16).value, PNTR_WHITE.value);
+
+        // A pie slice fills from its center out, between its angles.
+        EQUALS(pntr_tcl_eval(tcl, "clear black; fillarc 16 16 10 0 90 red"), true);
+        EQUALS(pntr_image_get_color(tcl->image, 16, 16).value, PNTR_RED.value);
+        EQUALS(pntr_image_get_color(tcl->image, 20, 20).value, PNTR_RED.value);
+        EQUALS(pntr_image_get_color(tcl->image, 25, 17).value, PNTR_RED.value);
+        EQUALS(pntr_image_get_color(tcl->image, 17, 25).value, PNTR_RED.value);
+        EQUALS(pntr_image_get_color(tcl->image, 12, 20).value, PNTR_BLACK.value);
+        EQUALS(pntr_image_get_color(tcl->image, 20, 12).value, PNTR_BLACK.value);
+        EQUALS(pntr_image_get_color(tcl->image, 12, 12).value, PNTR_BLACK.value);
+        EQUALS(pntr_image_get_color(tcl->image, 24, 24).value, PNTR_BLACK.value);
+
+        // A sweep past a whole turn is a whole turn, and huge arcs and angles stay quick.
+        EQUALS(pntr_tcl_eval(tcl, "clear black; fillarc 16 16 10 0 1000000 red; fillarc 0 0 1000000 0 90 red; arc 0 0 1000000 -1000000 1000000 red 64"), true);
+        EQUALS(pntr_image_get_color(tcl->image, 12, 12).value, PNTR_RED.value);
+        EQUALS(pntr_tcl_eval(tcl, "arc 5 5 5 0 1000001 red"), false);
+        STREQUALS(pntr_tcl_error(tcl), "angles must be from -1000000 to 1000000");
+        EQUALS(pntr_tcl_eval(tcl, "fillarc 5 5 5 -1e30 0 red"), false);
+        EQUALS(pntr_tcl_eval(tcl, "fillarc 5 5 -1 0 90 red"), false);
+        EQUALS(pntr_tcl_eval(tcl, "fillarc 5 5 5 0 90 red 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"fillarc x y radius start end color\"");
+        test_unload(tcl);
+    });
+
+    IT("rounded corners", {
+        pntr_tcl* tcl = test_tcl();
+
+        // Four radii go top left, top right, bottom right, then bottom left, like CSS.
+        EQUALS(pntr_tcl_eval(tcl, "roundrect 0 0 16 16 {0 6 0 6} white; fillroundrect 16 0 16 16 {6 0 0 3} red"), true);
+        EQUALS(pntr_image_get_color(tcl->image, 0, 0).value, PNTR_WHITE.value);
+        EQUALS(pntr_image_get_color(tcl->image, 15, 0).value, PNTR_BLACK.value);
+        EQUALS(pntr_image_get_color(tcl->image, 15, 15).value, PNTR_WHITE.value);
+        EQUALS(pntr_image_get_color(tcl->image, 0, 15).value, PNTR_BLACK.value);
+        EQUALS(pntr_image_get_color(tcl->image, 16, 0).value, PNTR_BLACK.value);
+        EQUALS(pntr_image_get_color(tcl->image, 31, 0).value, PNTR_RED.value);
+        EQUALS(pntr_image_get_color(tcl->image, 31, 15).value, PNTR_RED.value);
+        EQUALS(pntr_image_get_color(tcl->image, 16, 15).value, PNTR_BLACK.value);
+        EQUALS(pntr_image_get_color(tcl->image, 17, 14).value, PNTR_RED.value);
+
+        // A fill covers the same pixels as its outline does on each row, and a clip stays.
+        const char* radii[] = {"{0 6 2 9}", "{7 7 7 7}", "{30 0 1 3}", "5"};
+        for (int i = 0; i < 4; i++) {
+            for (int width = 13; width <= 14; width++) {
+                char script[96];
+                pntr_image_set_clip(tcl->image, 1, 1, 30, 14);
+                snprintf(script, sizeof(script), "clear black; fillroundrect 2 1 %d 15 %s red", width, radii[i]);
+                EQUALS(pntr_tcl_eval(tcl, script), true);
+                pntr_rectangle clip = pntr_image_get_clip(tcl->image);
+                EQUALS(clip.x + clip.y + clip.width + clip.height, 1 + 1 + 30 + 14);
+                pntr_image* fill = pntr_image_copy(tcl->image);
+                snprintf(script, sizeof(script), "clear black; roundrect 2 1 %d 15 %s white", width, radii[i]);
+                EQUALS(pntr_tcl_eval(tcl, script), true);
+                for (int y = 0; y < 16; y++) {
+                    int fillLeft = -1, fillRight = -1, outlineLeft = -1, outlineRight = -1;
+                    for (int x = 0; x < 32; x++) {
+                        if (pntr_image_get_color(fill, x, y).value == PNTR_RED.value) {
+                            fillLeft = (fillLeft < 0) ? x : fillLeft;
+                            fillRight = x;
+                        }
+                        if (pntr_image_get_color(tcl->image, x, y).value == PNTR_WHITE.value) {
+                            outlineLeft = (outlineLeft < 0) ? x : outlineLeft;
+                            outlineRight = x;
+                        }
+                    }
+                    EQUALS(fillLeft, outlineLeft);
+                    EQUALS(fillRight, outlineRight);
+                }
+                pntr_unload_image(fill);
+            }
+        }
+        pntr_image_reset_clip(tcl->image);
+
+        EQUALS(pntr_tcl_eval(tcl, "roundrect 0 0 10 10 {1 2 3} red"), false);
+        STREQUALS(pntr_tcl_error(tcl), "radius must be one radius or four, like {topLeft topRight bottomRight bottomLeft}, but got \"1 2 3\"");
+        EQUALS(pntr_tcl_eval(tcl, "fillroundrect 0 0 10 10 {1 2 3 30001} red"), false);
+        STREQUALS(pntr_tcl_error(tcl), "radius must be from 0 to 30000");
+        EQUALS(pntr_tcl_eval(tcl, "fillroundrect 0 0 10 10 {1 2 x 3} red"), false);
+        EQUALS(pntr_tcl_eval(tcl, "roundrect 0 0 10 10 {1 2 -1 3} red"), false);
+        EQUALS(pntr_tcl_eval(tcl, "roundrect 0 0 10 10 \"{1 2\" red"), false);
+        EQUALS(pntr_tcl_eval(tcl, "fillroundrect 0 0 10 10 {1 2 3 4} red 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"fillroundrect x y width height radius color\"");
+        EQUALS(pntr_tcl_eval(tcl, "fillroundrect -1000000 -1000000 1000000 1000000 {30000 0 1 2} red; fillroundrect 5 5 -3 4 {1 2 3 4} red"), true);
+        test_unload(tcl);
+    });
+
     IT("textsize", {
         pntr_tcl* tcl = test_tcl();
         EQUALS(pntr_tcl_eval(tcl, "textsize Hi"), true);
