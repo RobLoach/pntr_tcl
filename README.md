@@ -57,7 +57,7 @@ Add your own commands to `pntr_tcl::tcl` with MicroTCL's `TCL_CreateCommand()`, 
 
 Define `PNTR_TCL_PUTS(tcl, text, length)` to send what `puts` prints somewhere other than stdout, and `PNTR_TCL_PUTS_ERROR(tcl, text, length)` for what `puts stderr` prints. MicroTCL's memory goes through pntr's, so `PNTR_MALLOC`, `PNTR_FREE` and `PNTR_MEMCPY` apply to it.
 
-For a smaller build, [MicroTCL's switches](https://github.com/RobLoach/MicroTCL#c-standard-library) leave out the Tcl commands a project doesn't need, when defined before the implementation. Like `MICROTCL_NO_FORMAT`, `MICROTCL_NO_LIST_EXTRAS`, `MICROTCL_NO_STRING_IS` and `MICROTCL_NO_UPLEVEL`, or `MICROTCL_NO_MATH` to leave out `expr`'s math functions, like `sqrt()`, along with math.h and `-lm`.
+For a smaller build, [MicroTCL's switches](https://github.com/RobLoach/MicroTCL#c-standard-library) leave out the Tcl commands a project doesn't need, when defined before the implementation. Like `MICROTCL_NO_FORMAT`, `MICROTCL_NO_LIST_EXTRAS`, `MICROTCL_NO_STRING_IS` and `MICROTCL_NO_UPLEVEL`, or `MICROTCL_NO_MATH` to leave out `expr`'s math functions, like `sqrt()`, along with math.h and `-lm`, as long as pntr uses its own sine and cosine rather than math.h's through `PNTR_ENABLE_MATH`. The `pntr_tcl` CMake target links `m` for them, outside of MSVC.
 
 ## Commands
 

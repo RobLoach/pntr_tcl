@@ -23,6 +23,11 @@ add_library(pntr_tcl INTERFACE)
 target_include_directories(pntr_tcl INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(pntr_tcl INTERFACE pntr)
 
+# MicroTCL's expr math functions, like sqrt(), come from libm.
+if (NOT MSVC)
+    target_link_libraries(pntr_tcl INTERFACE m)
+endif()
+
 if (PNTR_TCL_BUILD_CLI)
     add_executable(pntr_tcl_cli bin/pntr_tcl.c)
     set_target_properties(pntr_tcl_cli PROPERTIES OUTPUT_NAME pntr_tcl)
@@ -32,7 +37,6 @@ if (PNTR_TCL_BUILD_CLI)
         target_compile_options(pntr_tcl_cli PRIVATE /W4 /WX)
     else()
         target_compile_options(pntr_tcl_cli PRIVATE -Wall -Wextra -Wpedantic -Werror -Wconversion -Wsign-conversion)
-        target_link_libraries(pntr_tcl_cli PRIVATE m)
     endif()
 endif()
 
