@@ -564,7 +564,7 @@ static TCL_Result _pntr_tcl_pixel(TCL* tcl, int argc, const char* argv[], void* 
             return TCL_ERROR;
         }
         color = pntr_image_get_color(((pntr_tcl*)userdata)->image, v[0], v[1]);
-        return TCL_SetResultf(tcl, "#%02x%02x%02x%02x", color.rgba.r, color.rgba.g, color.rgba.b, color.rgba.a);
+        return TCL_SetResultFormat(tcl, "#%02x%02x%02x%02x", color.rgba.r, color.rgba.g, color.rgba.b, color.rgba.a);
     }
     if (pntr_tcl_get_color(tcl, argv[3], &color) != TCL_OK) {
         return TCL_ERROR;
@@ -952,7 +952,7 @@ static TCL_Result _pntr_tcl_textsize(TCL* tcl, int argc, const char* argv[], voi
         return TCL_ERROR;
     }
     pntr_vector size = pntr_measure_text_ex(font, argv[1], 0);
-    return TCL_SetResultf(tcl, "%d %d", size.x, size.y);
+    return TCL_SetResultFormat(tcl, "%d %d", size.x, size.y);
 }
 
 /**
@@ -1074,7 +1074,7 @@ static TCL_Result _pntr_tcl_image(TCL* tcl, int argc, const char* argv[], void* 
 static TCL_Result _pntr_tcl_size(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
     if (argc == 1) {
-        return TCL_SetResultf(tcl, "%d %d", state->image->width, state->image->height);
+        return TCL_SetResultFormat(tcl, "%d %d", state->image->width, state->image->height);
     }
     int v[2];
     pntr_color fill = PNTR_BLANK;
@@ -1560,10 +1560,10 @@ static bool _pntr_tcl_finish(pntr_tcl* tcl, TCL_Result result, bool lines) {
     int line = TCL_GetErrorLine(tcl->tcl);
     const char* fileName = TCL_GetErrorName(tcl->tcl);
     if (result == TCL_ERROR && line > 0 && fileName[0] != '\0') {
-        TCL_SetResultf(tcl->tcl, "%s:%d: %s", fileName, line, TCL_GetResult(tcl->tcl));
+        TCL_SetResultFormat(tcl->tcl, "%s:%d: %s", fileName, line, TCL_GetResult(tcl->tcl));
     }
     else if (result == TCL_ERROR && line > 0 && lines) {
-        TCL_SetResultf(tcl->tcl, "line %d: %s", line, TCL_GetResult(tcl->tcl));
+        TCL_SetResultFormat(tcl->tcl, "line %d: %s", line, TCL_GetResult(tcl->tcl));
     }
     pntr_unload_memory(tcl->error);
     size_t length = strlen(TCL_GetResult(tcl->tcl));
