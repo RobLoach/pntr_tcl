@@ -90,7 +90,7 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 | `text x y color text` | Draw text with pntr_tcl::font, or the default font. |
 | `textsize text` | Get how big text is when drawn, as "width height". |
 | `font file ?size?`, `font file characters`, `font default` | Use a TTF font, a BMFont image with its characters, or the default font. |
-| `image file x y` | Draw an image file. |
+| `image file x y ?options?` | Draw an image file. Options change it first, in order: `-rect x y width height` cuts out an area, `-flip direction` mirrors it like `flip`, `-scale factor` and `-rotate degrees` stretch and turn it like `scale` and `rotate`, and `-tint color` tints it. `-smooth` blends the pixels when scaling and rotating. |
 | `size ?width height ?color??` | Get the image's size as "width height", or resize the canvas, keeping the image at the top left. |
 | `flip ?direction?` | Mirror the image, `horizontal` by default, `vertical` or `both`. |
 | `rotate degrees ?smooth?` | Rotate the image clockwise, growing the canvas to fit it with blank corners, or swapping its width and height for a quarter turn. |
