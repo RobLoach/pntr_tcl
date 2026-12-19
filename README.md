@@ -3,19 +3,16 @@
 Draw on, check and save [pntr](https://github.com/robloach/pntr) images with [Tcl](https://www.tcl-lang.org/) scripts, through [MicroTCL](https://github.com/RobLoach/MicroTCL). It's useful for tests with reference images, and for generating images without writing C.
 
 ```tcl
-# face.tcl: pntr_tcl --size=200x200 face.tcl
-clear #87ceeb
-fillcircle 100 105 70 #ffd93b
-foreach x {75 125} {
-    fillcircle $x 85 9 black
-}
-arc 100 105 38 25 155 black 3
-text 76 12 black "Hello!"
-assert pixel 100 105 #ffd93b
-screenshot face.png
+# hello.tcl: pntr_tcl --size=160x80 hello.tcl
+clear skyblue
+fillcircle 40 40 24 gold
+text 76 36 black "Hello!"
+screenshot hello.png
 ```
 
-![face.png](examples/face.png)
+![hello.png](examples/hello.png)
+
+There's a longer one in [examples/face.tcl](examples/face.tcl), which checks what it draws.
 
 Try it in the [sandbox](https://robloach.github.io/pntr_tcl/), which runs scripts in the browser, from [examples/pntr_tcl_web](examples/pntr_tcl_web).
 
