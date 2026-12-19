@@ -340,6 +340,39 @@ MODULE(pntr_tcl, {
         test_unload(tcl);
     });
 
+    IT("image", {
+        pntr_tcl* tcl = test_tcl();
+
+        // A 4x2 image: red, blue and white along the top, on black.
+        EQUALS(pntr_tcl_eval(tcl, "size 4 2; clear black; pixel 0 0 red; pixel 1 0 blue; pixel 2 0 white; screenshot pntr_tcl_test_image.png; size 32 16; clear black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 1 1; assert pixel 1 1 red; assert pixel 3 1 white; assert pixel 0 0 black"), true);
+
+        // The options apply in order: cut out the red and blue, then double it.
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -rect 0 0 2 1 -scale 2; assert pixel 1 1 red; assert pixel 2 0 blue; assert pixel 3 1 blue; assert pixel 4 0 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -flip horizontal; assert pixel 3 0 red; assert pixel 2 0 blue"), true);
+
+        // A quarter turn clockwise takes the top left to the top right.
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -rotate 90; assert pixel 1 0 red; assert pixel 1 1 blue; assert pixel 0 3 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -tint blue; assert pixel 2 0 blue; assert pixel 0 1 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -scale 4 -smooth; assert pixel 0 0 red; assert pixel 15 7 black"), true);
+
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -spin 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "unknown option \"-spin\", use -rect, -flip, -scale, -rotate, -tint or -smooth");
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -rect 0 0 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "-rect needs x y width height");
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -scale"), false);
+        STREQUALS(pntr_tcl_error(tcl), "-scale needs a value");
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -rect 2 0 4 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "2 0 4 2 is outside of the 4x2 image");
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -flip sideways"), false);
+        STREQUALS(pntr_tcl_error(tcl), "expected horizontal, vertical or both but got \"sideways\"");
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -scale 0"), false);
+        STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1000000");
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -tint nope"), false);
+        STREQUALS(pntr_tcl_error(tcl), "expected a color like red or #ff0000 but got \"nope\"");
+        test_unload(tcl);
+    });
+
     IT("size", {
         pntr_tcl* tcl = test_tcl();
         pntr_image* image = tcl->image;
