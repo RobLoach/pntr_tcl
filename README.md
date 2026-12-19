@@ -84,7 +84,7 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 | `arc x y radius start end color ?thickness?` | Draw an arc, in degrees clockwise from the right. |
 | `fillarc x y radius start end color` | Draw a filled pie slice, with the same angles as `arc`. |
 | `gradient x y width height topLeft topRight bottomLeft bottomRight` | Draw a rectangle blending between its corner colors. |
-| `text x y color text` | Draw text with pntr_tcl::font, or the default font. |
+| `text x y color text ?-width width? ?-align alignment?` | Draw text with pntr_tcl::font, or the default font. `-width` wraps it at its spaces, and `-align` lines it up `left`, `center` or `right`, within that width, or around x without one. |
 | `textsize text` | Get how big text is when drawn, as "width height". |
 | `font file ?size?`, `font file characters`, `font default` | Use a TTF font, a BMFont image with its characters, or the default font. |
 | `image file x y` | Draw an image file. |

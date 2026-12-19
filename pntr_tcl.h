@@ -928,18 +928,105 @@ static pntr_font* _pntr_tcl_font_for_text(TCL* tcl, pntr_tcl* state) {
     return state->defaultFont;
 }
 
+/**
+ * Breaks the text into lines no wider than the width, at its spaces, in place. A word wider than
+ * the width keeps a line to itself.
+ */
+static void _pntr_tcl_wrap(pntr_font* font, char* text, int width) {
+    size_t lineStart = 0;
+    size_t lastSpace = 0;
+    bool hasSpace = false;
+    for (size_t i = 0;; i++) {
+        char c = text[i];
+        if (c != ' ' && c != '\n' && c != '\0') {
+            continue;
+        }
+
+        // Measure the line up to here, as if it ended here.
+        text[i] = '\0';
+        bool fits = pntr_measure_text_ex(font, text + lineStart, 0).x <= width;
+        text[i] = c;
+        if (!fits && hasSpace) {
+            text[lastSpace] = '\n';
+            lineStart = lastSpace + 1;
+            hasSpace = false;
+        }
+        if (c == ' ') {
+            lastSpace = i;
+            hasSpace = true;
+        }
+        else if (c == '\n') {
+            lineStart = i + 1;
+            hasSpace = false;
+        }
+        else {
+            return;
+        }
+    }
+}
+
 static TCL_Result _pntr_tcl_text(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
+    static const char* usage = "text x y color text ?-width width? ?-align left|center|right?";
     int v[2];
     pntr_color color;
-    if (TCL_CheckArgs(tcl, argc, 4, 4, "text x y color text") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK || pntr_tcl_get_color(tcl, argv[3], &color) != TCL_OK) {
+    if (TCL_CheckArgs(tcl, argc, 4, 8, usage) != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK || pntr_tcl_get_color(tcl, argv[3], &color) != TCL_OK) {
         return TCL_ERROR;
     }
+
+    // -width wraps the text, and -align lines it up within that width, or around x without one.
+    int width = -1;
+    pntr_text_align align = PNTR_TEXT_ALIGN_LEFT;
+    for (int i = 5; i < argc; i += 2) {
+        if (i + 1 >= argc) {
+            return TCL_WrongArgs(tcl, usage);
+        }
+        if (strcmp(argv[i], "-width") == 0) {
+            if (pntr_tcl_get_int(tcl, argv[i + 1], &width) != TCL_OK) {
+                return TCL_ERROR;
+            }
+            if (width < 1) {
+                return TCL_Error(tcl, "width must be positive");
+            }
+        }
+        else if (strcmp(argv[i], "-align") == 0) {
+            if (strcmp(argv[i + 1], "left") == 0) {
+                align = PNTR_TEXT_ALIGN_LEFT;
+            }
+            else if (strcmp(argv[i + 1], "center") == 0) {
+                align = PNTR_TEXT_ALIGN_CENTER;
+            }
+            else if (strcmp(argv[i + 1], "right") == 0) {
+                align = PNTR_TEXT_ALIGN_RIGHT;
+            }
+            else {
+                return TCL_Error(tcl, "expected left, center or right but got \"%s\"", argv[i + 1]);
+            }
+        }
+        else {
+            return TCL_Error(tcl, "unknown option \"%s\", use -width or -align", argv[i]);
+        }
+    }
+
     pntr_font* font = _pntr_tcl_font_for_text(tcl, state);
     if (font == NULL) {
         return TCL_ERROR;
     }
-    pntr_draw_text(state->image, font, argv[4], v[0], v[1], color);
+    if (width < 0) {
+        pntr_draw_text_aligned(state->image, font, argv[4], v[0], v[1], align, color);
+        return TCL_OK;
+    }
+
+    size_t length = strlen(argv[4]);
+    char* text = (char*)pntr_load_memory(length + 1);
+    if (text == NULL) {
+        return TCL_Error(tcl, "out of memory");
+    }
+    memcpy(text, argv[4], length + 1);
+    _pntr_tcl_wrap(font, text, width);
+    int x = (align == PNTR_TEXT_ALIGN_CENTER) ? v[0] + width / 2 : (align == PNTR_TEXT_ALIGN_RIGHT) ? v[0] + width : v[0];
+    pntr_draw_text_aligned(state->image, font, text, x, v[1], align, color);
+    pntr_unload_memory(text);
     return TCL_OK;
 }
 
