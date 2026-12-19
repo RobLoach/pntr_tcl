@@ -486,6 +486,31 @@ MODULE(pntr_tcl, {
         test_unload(tcl);
     });
 
+    IT("filter", {
+        pntr_tcl* tcl = test_tcl();
+        pntr_image* image = tcl->image;
+        EQUALS(pntr_tcl_eval(tcl, "clear black; pixel 1 0 white; filter invert; assert pixel 0 0 white; assert pixel 1 0 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear red; filter grayscale; assert pixel 0 0 #636363"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear white; pixel 1 0 black; filter tint blue; assert pixel 0 0 blue; assert pixel 1 0 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; pixel 1 0 red; filter replace red green; assert pixel 1 0 green; assert pixel 0 0 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear #808080; filter brightness 0.5; assert pixel 0 0 #bfbfbf; filter brightness -1; assert pixel 0 0 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear #c0c0c0; filter contrast 0.5; assert pixel 0 0 white"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear white; filter fade -0.5; assert pixel 0 0 #ffffff7f"), true);
+        EQUALS(tcl->image, image);
+
+        EQUALS(pntr_tcl_eval(tcl, "filter blur"), false);
+        STREQUALS(pntr_tcl_error(tcl), "unknown filter \"blur\", use grayscale, invert, tint, brightness, contrast, fade or replace");
+        EQUALS(pntr_tcl_eval(tcl, "filter brightness 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "amount must be from -1 to 1");
+        EQUALS(pntr_tcl_eval(tcl, "filter brightness"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"filter grayscale|invert, filter tint color, filter brightness|contrast|fade amount, or filter replace color with\"");
+        EQUALS(pntr_tcl_eval(tcl, "filter invert now"), false);
+        EQUALS(pntr_tcl_eval(tcl, "filter replace red"), false);
+        EQUALS(pntr_tcl_eval(tcl, "filter tint nope"), false);
+        STREQUALS(pntr_tcl_error(tcl), "expected a color like red or #ff0000 but got \"nope\"");
+        test_unload(tcl);
+    });
+
     IT("screenshot, assert image, ignore", {
         pntr_tcl* tcl = test_tcl();
         EQUALS(pntr_tcl_eval(tcl, "pixel 0 0 red; screenshot pntr_tcl_test.png; screenshot pntr_tcl_test_2x.png 2; assert image pntr_tcl_test.png"), true);
