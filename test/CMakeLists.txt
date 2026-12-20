@@ -20,9 +20,10 @@ add_test(NAME pntr_tcl_consumer COMMAND pntr_tcl_consumer)
 
 # The command line tool, from a file, and from stdin.
 if (PNTR_TCL_BUILD_CLI)
-    # The README's example still draws the image it shows. Its screenshot is saved next to a copy of it.
-    file(COPY ${PROJECT_SOURCE_DIR}/examples/face.tcl DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/examples)
-    file(COPY ${PROJECT_SOURCE_DIR}/examples/face.png DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/resources)
+    # The examples still draw the images the README shows. Their screenshots are saved next to copies of them.
+    file(COPY ${PROJECT_SOURCE_DIR}/examples/face.tcl ${PROJECT_SOURCE_DIR}/examples/hello.tcl DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/examples)
+    file(COPY ${PROJECT_SOURCE_DIR}/examples/face.png ${PROJECT_SOURCE_DIR}/examples/hello.png DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/resources)
+    add_test(NAME pntr_tcl_hello COMMAND pntr_tcl_cli --size=160x80 examples/hello.tcl resources/hello_check.tcl WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     add_test(NAME pntr_tcl_face COMMAND pntr_tcl_cli --size=200x200 examples/face.tcl resources/face_check.tcl WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
     # The sandbox's samples still run, with the font they use next to them, like in the sandbox.
