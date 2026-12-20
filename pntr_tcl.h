@@ -1210,6 +1210,75 @@ static TCL_Result _pntr_tcl_crop(TCL* tcl, int argc, const char* argv[], void* u
     return TCL_OK;
 }
 
+static TCL_Result _pntr_tcl_filter_command(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    pntr_image* image = ((pntr_tcl*)userdata)->image;
+    static const char* usage = "filter grayscale|invert, filter tint color, filter brightness|contrast|fade amount, or filter replace color with";
+    if (TCL_CheckArgs(tcl, argc, 1, 3, usage) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    const char* name = argv[1];
+    if (strcmp(name, "grayscale") == 0 || strcmp(name, "invert") == 0) {
+        if (argc != 2) {
+            return TCL_WrongArgs(tcl, usage);
+        }
+        if (name[0] == 'g') {
+            pntr_image_color_grayscale(image);
+        }
+        else {
+            pntr_image_color_invert(image);
+        }
+        return TCL_OK;
+    }
+
+    // tint and replace take colors.
+    pntr_color colors[2];
+    if (strcmp(name, "tint") == 0 || strcmp(name, "replace") == 0) {
+        int count = (name[0] == 't') ? 1 : 2;
+        if (argc != 2 + count) {
+            return TCL_WrongArgs(tcl, usage);
+        }
+        for (int i = 0; i < count; i++) {
+            if (pntr_tcl_get_color(tcl, argv[2 + i], &colors[i]) != TCL_OK) {
+                return TCL_ERROR;
+            }
+        }
+        if (count == 1) {
+            pntr_image_color_tint(image, colors[0]);
+        }
+        else {
+            pntr_image_color_replace(image, colors[0], colors[1]);
+        }
+        return TCL_OK;
+    }
+
+    // The others take an amount, from -1 to 1.
+    bool brightness = strcmp(name, "brightness") == 0;
+    bool contrast = strcmp(name, "contrast") == 0;
+    if (!brightness && !contrast && strcmp(name, "fade") != 0) {
+        return TCL_Error(tcl, "unknown filter \"%s\", use grayscale, invert, tint, brightness, contrast, fade or replace", name);
+    }
+    float amount = 0.0f;
+    if (argc != 3) {
+        return TCL_WrongArgs(tcl, usage);
+    }
+    if (TCL_ParseFloat(tcl, argv[2], &amount) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    if (!(amount >= -1.0f && amount <= 1.0f)) {
+        return TCL_Error(tcl, "amount must be from -1 to 1");
+    }
+    if (brightness) {
+        pntr_image_color_brightness(image, amount);
+    }
+    else if (contrast) {
+        pntr_image_color_contrast(image, amount);
+    }
+    else {
+        pntr_image_color_fade(image, amount);
+    }
+    return TCL_OK;
+}
+
 static TCL_Result _pntr_tcl_screenshot(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
     int scale = 1;
@@ -1527,6 +1596,7 @@ PNTR_API pntr_tcl* pntr_load_tcl(pntr_image* image) {
         {"rotate", _pntr_tcl_rotate, state},
         {"scale", _pntr_tcl_scale, state},
         {"crop", _pntr_tcl_crop, state},
+        {"filter", _pntr_tcl_filter_command, state},
         {"screenshot", _pntr_tcl_screenshot, state},
         {"ascii", _pntr_tcl_ascii, state},
         {"assert", _pntr_tcl_assert, state},
