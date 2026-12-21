@@ -78,6 +78,7 @@
  * | `fillroundrect x y width height radius color` | Draw a filled rounded rectangle, with one corner radius or four. |
  * | `line x1 y1 x2 y2 color ?thickness?` | Draw a line. |
  * | `polyline color ?thickness? x1 y1 x2 y2 ...` | Draw connected lines. |
+ * | `curve x1 y1 cx1 cy1 cx2 cy2 x2 y2 color ?thickness?` | Draw a curve from x1 y1 to x2 y2, bending toward the two control points between them. |
  * | `triangle x1 y1 x2 y2 x3 y3 color ?thickness?` | Draw a triangle outline. |
  * | `filltriangle x1 y1 x2 y2 x3 y3 color` | Draw a filled triangle. |
  * | `polygon color ?thickness? x1 y1 x2 y2 x3 y3 ...` | Draw a polygon outline. |
@@ -98,6 +99,7 @@
  * | `rotate degrees ?smooth?` | Rotate the image clockwise, growing the canvas to fit it with blank corners, or swapping its width and height for a quarter turn. |
  * | `scale factor ?smooth?`, `scale width height ?smooth?` | Stretch the image by a factor, like `2` or `0.5`, or to a size. |
  * | `crop x y width height` | Cut the image down to an area within it. |
+ * | `filter grayscale`, `filter invert`, `filter tint color`, `filter brightness amount`, `filter contrast amount`, `filter fade amount`, `filter replace color with` | Change the colors of the whole image. Amounts are from -1 to 1, where brightness brightens or darkens, contrast adds or takes away contrast, and fade makes it more or less transparent. |
  * | `screenshot file ?scale?` | Save the image, optionally scaled up. |
  * | `ascii ?columns?` | Get the image as ASCII art. |
  * | `assert expression ?message?` | Fail unless the expression is true. |
