@@ -1,7 +1,7 @@
 /**
  * pntr_tcl: Runs Tcl scripts that draw on, check and save an image, with pntr_tcl.
  *
- *     pntr_tcl [--size=WIDTHxHEIGHT] [--update] [--limit=COMMANDS] [file.tcl ...]
+ *     pntr_tcl [--size=WIDTHxHEIGHT] [--update] [--limit=COMMANDS] [file.tcl ...] [-- arg ...]
  *
  * The image starts blank, at 256x256 unless --size says otherwise, and the size command can
  * change it. With --update, assert image saves the image as the reference. Each script, or each
@@ -13,8 +13,12 @@
  * which is its result, or "error: stdin:3: ..." without stopping. Either way, the exit code is 1
  * if anything failed.
  *
+ * The arguments after -- are the scripts' $argv, with $argc of them, like Tcl's tclsh, and $argv0
+ * is the first file.
+ *
  *     pntr_tcl --size=200x200 face.tcl
  *     printf 'clear red\nscreenshot red.png\n' | pntr_tcl
+ *     pntr_tcl badge.tcl -- "Rob Loach" gold
  */
 #include <stdio.h> // fgets(), fprintf()
 #include <stdlib.h> // strtol(), malloc()
@@ -86,8 +90,13 @@ int main(int argc, char* argv[]) {
     bool update = false;
     long limit = 1000000;
     int files = 0;
+    int last = argc; // Past the last option or file, which is where -- is.
     for (int i = 1; i < argc; i++) {
-        if (strncmp(argv[i], "--size=", 7) == 0) {
+        if (strcmp(argv[i], "--") == 0) {
+            last = i;
+            break;
+        }
+        else if (strncmp(argv[i], "--size=", 7) == 0) {
             // Checked as longs, as casting them first would wrap ones too big for an int.
             char* end = NULL;
             long w = strtol(argv[i] + 7, &end, 10);
@@ -111,7 +120,7 @@ int main(int argc, char* argv[]) {
             }
         }
         else if (strcmp(argv[i], "--help") == 0) {
-            printf("pntr_tcl [--size=WIDTHxHEIGHT] [--update] [--limit=COMMANDS] [file.tcl ...]\n");
+            printf("pntr_tcl [--size=WIDTHxHEIGHT] [--update] [--limit=COMMANDS] [file.tcl ...] [-- arg ...]\n");
             return 0;
         }
         else {
@@ -129,9 +138,30 @@ int main(int argc, char* argv[]) {
     tcl->update = update;
     TCL_SetCommandLimit(tcl->tcl, (int)limit);
 
+    // argv0, argv and argc, like Tcl's tclsh, with the arguments after --.
+    const char* first = "pntr_tcl";
+    for (int i = 1; i < last; i++) {
+        if (strncmp(argv[i], "--", 2) != 0) {
+            first = argv[i];
+            break;
+        }
+    }
+    int count = (last < argc) ? argc - last - 1 : 0;
+    char* args = TCL_MergeList(count, (const char* const*)argv + last + 1);
+    if (args == NULL) {
+        fprintf(stderr, "pntr_tcl: out of memory\n");
+        pntr_unload_tcl(tcl);
+        pntr_unload_image(image);
+        return 1;
+    }
+    TCL_SetVar(tcl->tcl, "argv0", first);
+    TCL_SetVar(tcl->tcl, "argv", args);
+    TCL_Free(args);
+    TCL_SetVarInt(tcl->tcl, "argc", count);
+
     bool succeeded = true;
     if (files > 0) {
-        for (int i = 1; i < argc && succeeded; i++) {
+        for (int i = 1; i < last && succeeded; i++) {
             if (strncmp(argv[i], "--", 2) != 0) {
                 succeeded = pntr_tcl_eval_file(tcl, argv[i]);
             }

@@ -36,6 +36,10 @@ if (PNTR_TCL_BUILD_CLI)
 
     add_test(NAME pntr_tcl_cli COMMAND pntr_tcl_cli --size=20x10 resources/script_cli.tcl WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
+    # The arguments after -- are the scripts' $argv, and are never run as files.
+    add_test(NAME pntr_tcl_cli_args COMMAND pntr_tcl_cli --size=4x4 resources/script_args.tcl -- "two words" gold WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    add_test(NAME pntr_tcl_cli_no_args COMMAND pntr_tcl_cli resources/script_no_args.tcl -- WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+
     # A size too big for an int fails, rather than wrapping around.
     add_test(NAME pntr_tcl_cli_size_overflow COMMAND pntr_tcl_cli --size=4294967297x10)
     set_tests_properties(pntr_tcl_cli_size_overflow PROPERTIES PASS_REGULAR_EXPRESSION "--size must be like 200x100")
