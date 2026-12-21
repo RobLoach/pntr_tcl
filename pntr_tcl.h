@@ -92,12 +92,13 @@
  * | `text x y color text` | Draw text with pntr_tcl::font, or the default font. |
  * | `textsize text` | Get how big text is when drawn, as "width height". |
  * | `font file ?size?`, `font file characters`, `font default` | Use a TTF font, a BMFont image with its characters, or the default font. |
- * | `image file x y` | Draw an image file. |
+ * | `image file x y ?options?` | Draw an image file. Options change it first, in order: `-rect x y width height` cuts out an area, `-flip direction` mirrors it like `flip`, `-scale factor` and `-rotate degrees` stretch and turn it like `scale` and `rotate`, and `-tint color` tints it. `-smooth` blends the pixels when scaling and rotating. |
  * | `size ?width height ?color??` | Get the image's size as "width height", or resize the canvas, keeping the image at the top left. |
  * | `flip ?direction?` | Mirror the image, `horizontal` by default, `vertical` or `both`. |
  * | `rotate degrees ?smooth?` | Rotate the image clockwise, growing the canvas to fit it with blank corners, or swapping its width and height for a quarter turn. |
  * | `scale factor ?smooth?`, `scale width height ?smooth?` | Stretch the image by a factor, like `2` or `0.5`, or to a size. |
  * | `crop x y width height` | Cut the image down to an area within it. |
+ * | `filter grayscale`, `filter invert`, `filter tint color`, `filter brightness amount`, `filter contrast amount`, `filter fade amount`, `filter replace color with` | Change the colors of the whole image. Amounts are from -1 to 1, where brightness brightens or darkens, contrast adds or takes away contrast, and fade makes it more or less transparent. |
  * | `screenshot file ?scale?` | Save the image, optionally scaled up. |
  * | `ascii ?columns?` | Get the image as ASCII art. |
  * | `assert expression ?message?` | Fail unless the expression is true. |
