@@ -166,6 +166,23 @@ MODULE(pntr_tcl, {
         test_unload(tcl);
     });
 
+    IT("curve", {
+        pntr_tcl* tcl = test_tcl();
+
+        // An arch, through both ends, and halfway up toward its control points in the middle.
+        EQUALS(pntr_tcl_eval(tcl, "size 40 20; clear black; curve 0 19 0 0 39 0 39 19 white; assert pixel 0 19 white; assert pixel 39 19 white; assert pixel 20 4 white; assert pixel 20 10 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; curve 2 10 2 10 30 10 30 10 red 3; assert pixel 16 10 red; assert pixel 16 9 red; assert pixel 16 13 black"), true);
+
+        // Huge curves are drawn with at most PNTR_TCL_MAX_POINTS segments.
+        EQUALS(pntr_tcl_eval(tcl, "curve -1000000 -1000000 1000000 -1000000 -1000000 1000000 1000000 1000000 red"), true);
+
+        EQUALS(pntr_tcl_eval(tcl, "curve 0 0 1 1 2 2 3 red"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"curve x1 y1 cx1 cy1 cx2 cy2 x2 y2 color ?thickness?\"");
+        EQUALS(pntr_tcl_eval(tcl, "curve 0 0 1 1 2 2 3 3 red 0"), false);
+        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64");
+        test_unload(tcl);
+    });
+
     IT("arcs", {
         pntr_tcl* tcl = test_tcl();
 

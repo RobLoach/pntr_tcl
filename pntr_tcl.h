@@ -735,6 +735,32 @@ static TCL_Result _pntr_tcl_line(TCL* tcl, int argc, const char* argv[], void* u
     return TCL_OK;
 }
 
+static TCL_Result _pntr_tcl_curve(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    int v[8], thickness;
+    pntr_color color;
+    if (_pntr_tcl_shape(tcl, argc, argv, 8, true, "curve x1 y1 cx1 cy1 cx2 cy2 x2 y2 color ?thickness?", v, &color, &thickness) != TCL_OK) {
+        return TCL_ERROR;
+    }
+
+    // A segment for about every 4 pixels along the control points, so it's smooth at any size.
+    double length = 0.0;
+    for (int i = 0; i < 6; i += 2) {
+        double dx = (double)v[i + 2] - (double)v[i];
+        double dy = (double)v[i + 3] - (double)v[i + 1];
+        length += (dx < 0.0 ? -dx : dx) + (dy < 0.0 ? -dy : dy);
+    }
+    double segments = length / 4.0;
+    int count = (segments < 1.0) ? 1 : (segments > (double)(PNTR_TCL_MAX_POINTS - 1)) ? PNTR_TCL_MAX_POINTS - 1 : (int)segments;
+
+    pntr_vector points[4];
+    for (int i = 0; i < 4; i++) {
+        points[i].x = v[i * 2];
+        points[i].y = v[i * 2 + 1];
+    }
+    pntr_draw_line_curve_thick(((pntr_tcl*)userdata)->image, points[0], points[1], points[2], points[3], count, thickness, color);
+    return TCL_OK;
+}
+
 static TCL_Result _pntr_tcl_triangle(TCL* tcl, int argc, const char* argv[], void* userdata) {
     int v[6], thickness;
     pntr_color color;
@@ -1575,6 +1601,7 @@ PNTR_API pntr_tcl* pntr_load_tcl(pntr_image* image) {
         {"roundrect", _pntr_tcl_roundrect, state},
         {"fillroundrect", _pntr_tcl_fillroundrect, state},
         {"line", _pntr_tcl_line, state},
+        {"curve", _pntr_tcl_curve, state},
         {"polyline", _pntr_tcl_polyline, state},
         {"triangle", _pntr_tcl_triangle, state},
         {"filltriangle", _pntr_tcl_filltriangle, state},
