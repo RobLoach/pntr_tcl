@@ -329,7 +329,7 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "font default"), true);
         EQUALS(tcl->font, NULL);
         EQUALS(pntr_tcl_eval(tcl, "font default extra"), false);
-        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"font file ?size?, font file characters, or font default\"");
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"font file ?size?, font file characters, font file width height characters, or font default\"");
         EQUALS(pntr_tcl_eval(tcl, "font missing.ttf"), false);
         STREQUALS(pntr_tcl_error(tcl), "couldn't load \"missing.ttf\"");
         EQUALS(pntr_tcl_eval(tcl, "font resources/tuffy.ttf 0"), false);
@@ -337,6 +337,24 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "font resources/tuffy.ttf 257"), false);
         STREQUALS(pntr_tcl_error(tcl), "font size must be from 1 to 256");
         EQUALS(pntr_tcl_eval(tcl, "font resources/font.png"), false);
+        test_unload(tcl);
+    });
+
+    IT("font, with a TTY font", {
+        pntr_tcl* tcl = test_tcl();
+
+        // A font of two 4x4 characters: A is a filled square, and B is its left half.
+        EQUALS(pntr_tcl_eval(tcl, "size 8 4; clear blank; fillrect 0 0 4 4 white; fillrect 4 0 2 4 white; screenshot pntr_tcl_test_tty.png; size 32 16"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; font pntr_tcl_test_tty.png 4 4 AB; text 0 0 red BA; assert pixel 1 3 red; assert pixel 2 0 black; assert pixel 4 0 red; assert pixel 7 3 red; assert pixel 8 0 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "textsize AAB"), true);
+        STREQUALS(pntr_tcl_error(tcl), "12 4");
+
+        EQUALS(pntr_tcl_eval(tcl, "font pntr_tcl_test_tty.png 0 4 AB"), false);
+        STREQUALS(pntr_tcl_error(tcl), "character width and height must be from 1 to 256");
+        EQUALS(pntr_tcl_eval(tcl, "font pntr_tcl_test_tty.png 4 AB"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"font file ?size?, font file characters, font file width height characters, or font default\"");
+        EQUALS(pntr_tcl_eval(tcl, "font pntr_tcl_test_missing.png 4 4 AB"), false);
+        STREQUALS(pntr_tcl_error(tcl), "couldn't load \"pntr_tcl_test_missing.png\"");
         test_unload(tcl);
     });
 
