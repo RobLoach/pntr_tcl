@@ -2,6 +2,9 @@
 file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/resources DESTINATION ${CMAKE_CURRENT_BINARY_DIR})
 list(APPEND CMAKE_CTEST_ARGUMENTS "--output-on-failure")
 
+# The command table in pntr_tcl.h's documentation matches the README's.
+add_test(NAME pntr_tcl_commands COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/check_commands.cmake)
+
 add_executable(pntr_tcl_test pntr_tcl_test.c)
 target_link_libraries(pntr_tcl_test PRIVATE pntr_tcl)
 set_property(TARGET pntr_tcl_test PROPERTY C_STANDARD 99)
