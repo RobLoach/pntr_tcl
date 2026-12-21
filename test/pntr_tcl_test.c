@@ -511,6 +511,33 @@ MODULE(pntr_tcl, {
         test_unload(tcl);
     });
 
+    IT("clip", {
+        pntr_tcl* tcl = test_tcl();
+        EQUALS(pntr_tcl_eval(tcl, "clip"), true);
+        STREQUALS(pntr_tcl_error(tcl), "0 0 32 16");
+
+        // Drawing stays inside the clip, while clear still fills the whole image.
+        EQUALS(pntr_tcl_eval(tcl, "clip 2 2 4 4"), true);
+        STREQUALS(pntr_tcl_error(tcl), "2 2 4 4");
+        EQUALS(pntr_tcl_eval(tcl, "clear black; fillrect 0 0 32 16 blue; assert pixel 2 2 blue; assert pixel 5 5 blue; assert pixel 1 1 black; assert pixel 6 6 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear red; assert pixel 0 0 red"), true);
+
+        // It's kept within the image, and none clears it.
+        EQUALS(pntr_tcl_eval(tcl, "clip -5 -5 100 100"), true);
+        STREQUALS(pntr_tcl_error(tcl), "0 0 32 16");
+        EQUALS(pntr_tcl_eval(tcl, "clip 1 1 2 2; clip none"), true);
+        STREQUALS(pntr_tcl_error(tcl), "0 0 32 16");
+        EQUALS(pntr_tcl_eval(tcl, "clip 1 1 2 2; crop 0 0 8 8; clip"), true);
+        STREQUALS(pntr_tcl_error(tcl), "0 0 8 8");
+
+        EQUALS(pntr_tcl_eval(tcl, "clip 1 1 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"clip ?x y width height?, or clip none\"");
+        EQUALS(pntr_tcl_eval(tcl, "clip 0 0 -1 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "width and height can't be negative");
+        EQUALS(pntr_tcl_eval(tcl, "clip all"), false);
+        test_unload(tcl);
+    });
+
     IT("screenshot, assert image, ignore", {
         pntr_tcl* tcl = test_tcl();
         EQUALS(pntr_tcl_eval(tcl, "pixel 0 0 red; screenshot pntr_tcl_test.png; screenshot pntr_tcl_test_2x.png 2; assert image pntr_tcl_test.png"), true);

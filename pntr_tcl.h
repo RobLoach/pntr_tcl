@@ -98,6 +98,8 @@
  * | `rotate degrees ?smooth?` | Rotate the image clockwise, growing the canvas to fit it with blank corners, or swapping its width and height for a quarter turn. |
  * | `scale factor ?smooth?`, `scale width height ?smooth?` | Stretch the image by a factor, like `2` or `0.5`, or to a size. |
  * | `crop x y width height` | Cut the image down to an area within it. |
+ * | `filter grayscale`, `filter invert`, `filter tint color`, `filter brightness amount`, `filter contrast amount`, `filter fade amount`, `filter replace color with` | Change the colors of the whole image. Amounts are from -1 to 1, where brightness brightens or darkens, contrast adds or takes away contrast, and fade makes it more or less transparent. |
+ * | `clip ?x y width height?`, `clip none` | Keep drawing inside an area of the image, or anywhere again, getting the area as "x y width height". `clear` still fills the whole image, and `crop` resets it. |
  * | `screenshot file ?scale?` | Save the image, optionally scaled up. |
  * | `ascii ?columns?` | Get the image as ASCII art. |
  * | `assert expression ?message?` | Fail unless the expression is true. |
@@ -1279,6 +1281,26 @@ static TCL_Result _pntr_tcl_filter_command(TCL* tcl, int argc, const char* argv[
     return TCL_OK;
 }
 
+static TCL_Result _pntr_tcl_clip(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    pntr_image* image = ((pntr_tcl*)userdata)->image;
+    if (argc == 2 && strcmp(argv[1], "none") == 0) {
+        pntr_image_reset_clip(image);
+    }
+    else if (argc != 1) {
+        int v[4];
+        if (TCL_CheckArgs(tcl, argc, 4, 4, "clip ?x y width height?, or clip none") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 4, v) != TCL_OK) {
+            return TCL_ERROR;
+        }
+        if (v[2] < 0 || v[3] < 0) {
+            return TCL_Error(tcl, "width and height can't be negative");
+        }
+        // Kept within the image.
+        pntr_image_set_clip(image, v[0], v[1], v[2], v[3]);
+    }
+    pntr_rectangle clip = pntr_image_get_clip(image);
+    return TCL_SetResultFormat(tcl, "%d %d %d %d", clip.x, clip.y, clip.width, clip.height);
+}
+
 static TCL_Result _pntr_tcl_screenshot(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
     int scale = 1;
@@ -1597,6 +1619,7 @@ PNTR_API pntr_tcl* pntr_load_tcl(pntr_image* image) {
         {"scale", _pntr_tcl_scale, state},
         {"crop", _pntr_tcl_crop, state},
         {"filter", _pntr_tcl_filter_command, state},
+        {"clip", _pntr_tcl_clip, state},
         {"screenshot", _pntr_tcl_screenshot, state},
         {"ascii", _pntr_tcl_ascii, state},
         {"assert", _pntr_tcl_assert, state},
