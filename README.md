@@ -70,6 +70,7 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 | `fillroundrect x y width height radius color` | Draw a filled rounded rectangle, with one corner radius or four. |
 | `line x1 y1 x2 y2 color ?thickness?` | Draw a line. |
 | `polyline color ?thickness? x1 y1 x2 y2 ...` | Draw connected lines. |
+| `curve x1 y1 cx1 cy1 cx2 cy2 x2 y2 color ?thickness?` | Draw a curve from x1 y1 to x2 y2, bending toward the two control points between them. |
 | `triangle x1 y1 x2 y2 x3 y3 color ?thickness?` | Draw a triangle outline. |
 | `filltriangle x1 y1 x2 y2 x3 y3 color` | Draw a filled triangle. |
 | `polygon color ?thickness? x1 y1 x2 y2 x3 y3 ...` | Draw a polygon outline. |
