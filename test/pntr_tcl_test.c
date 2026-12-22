@@ -2,6 +2,7 @@
 #define UNIT_STATIC
 #include "unit.h"
 
+#include <stdio.h> // remove()
 #include <stdlib.h> // malloc()
 
 // Count what pntr allocates, which includes MicroTCL's memory, through pntr_load_memory().
@@ -370,6 +371,22 @@ MODULE(pntr_tcl, {
         STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1000000");
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -tint nope"), false);
         STREQUALS(pntr_tcl_error(tcl), "expected a color like red or #ff0000 but got \"nope\"");
+        test_unload(tcl);
+    });
+
+    IT("image keeps the last image it loaded", {
+        pntr_tcl* tcl = test_tcl();
+        EQUALS(pntr_tcl_eval(tcl, "size 2 1; clear red; screenshot pntr_tcl_test_kept.png; size 32 16; clear black; image pntr_tcl_test_kept.png 0 0; assert pixel 0 0 red"), true);
+
+        // Once loaded, it draws without the file.
+        EQUALS(remove("pntr_tcl_test_kept.png"), 0);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_kept.png 0 0; assert pixel 1 0 red"), true);
+
+        // Options change a copy, leaving the kept image as it was loaded.
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_kept.png 0 0 -scale 2 -tint blue; image pntr_tcl_test_kept.png 0 4; assert {[pixel 3 1] ne [pixel 1 4]}; assert pixel 2 4 black; assert pixel 1 4 red"), true);
+
+        // Saving over the file loads it again.
+        EQUALS(pntr_tcl_eval(tcl, "size 2 1; clear green; screenshot pntr_tcl_test_kept.png; size 32 16; clear black; image pntr_tcl_test_kept.png 0 0; assert pixel 0 0 green"), true);
         test_unload(tcl);
     });
 

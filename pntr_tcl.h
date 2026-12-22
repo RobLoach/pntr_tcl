@@ -111,6 +111,9 @@
  * Files that `image`, `font`, `screenshot` and `assert image` use are relative to the script running,
  * like with `source`, or to the current directory when no script file is running.
  *
+ * `image` keeps the last image it loaded, so drawing it again, like a sprite in a loop, doesn't load it
+ * again.
+ *
  * `rotate` and `scale` keep pixels sharp, for pixel art, unless they're `smooth`. The commands that change
  * the image's size, `size`, `rotate`, `scale` and `crop`, change it in place, so pntr_tcl::image stays the same pointer.
  *
@@ -220,6 +223,8 @@ typedef struct pntr_tcl {
     pntr_rectangle ignored[PNTR_TCL_MAX_IGNORED]; /**< The areas that `assert image` ignores. */
     int ignoredCount; /**< How many areas `assert image` ignores. */
     char* error; /**< The last error, with where it is, from pntr_tcl_error(). */
+    char* imagePath; /**< The file of the last image that `image` loaded. */
+    pntr_image* lastImage; /**< The last image that `image` loaded, to draw again without loading it. */
 } pntr_tcl;
 
 /**
@@ -1119,6 +1124,19 @@ static TCL_Result _pntr_tcl_image_option(TCL* tcl, int argc, const char* argv[],
     return TCL_Error(tcl, "unknown option \"%s\", use -rect, -flip, -scale, -rotate, -tint or -smooth", option);
 }
 
+/**
+ * Forgets the last image that `image` loaded, when it's from the file, like when it's saved over, or always when the file is NULL.
+ */
+static void _pntr_tcl_forget_image(pntr_tcl* state, const char* path) {
+    if (path != NULL && (state->imagePath == NULL || strcmp(state->imagePath, path) != 0)) {
+        return;
+    }
+    pntr_unload_image(state->lastImage);
+    pntr_unload_memory(state->imagePath);
+    state->lastImage = NULL;
+    state->imagePath = NULL;
+}
+
 static TCL_Result _pntr_tcl_image(TCL* tcl, int argc, const char* argv[], void* userdata) {
     int v[2];
     if (TCL_CheckArgs(tcl, argc, 3, -1, "image file x y ?-rect x y width height? ?-flip direction? ?-scale factor? ?-rotate degrees? ?-tint color? ?-smooth?") != TCL_OK || _pntr_tcl_ints(tcl, argv, 2, 2, v) != TCL_OK) {
@@ -1133,17 +1151,31 @@ static TCL_Result _pntr_tcl_image(TCL* tcl, int argc, const char* argv[], void* 
         }
     }
 
-    char* path = _pntr_tcl_path((pntr_tcl*)userdata, argv[1]);
+    // The last image is kept, so drawing it again, like a sprite in a loop, doesn't load it again.
+    pntr_tcl* state = (pntr_tcl*)userdata;
+    char* path = _pntr_tcl_path(state, argv[1]);
     if (path == NULL) {
         return TCL_Error(tcl, "out of memory");
     }
-    pntr_image* image = pntr_load_image(path);
-    if (image == NULL) {
-        TCL_Error(tcl, "couldn't load \"%s\"", path);
+    if (state->imagePath != NULL && strcmp(state->imagePath, path) == 0) {
         pntr_unload_memory(path);
-        return TCL_ERROR;
     }
-    pntr_unload_memory(path);
+    else {
+        _pntr_tcl_forget_image(state, NULL);
+        state->lastImage = pntr_load_image(path);
+        if (state->lastImage == NULL) {
+            TCL_Error(tcl, "couldn't load \"%s\"", path);
+            pntr_unload_memory(path);
+            return TCL_ERROR;
+        }
+        state->imagePath = path;
+    }
+
+    // Options change a copy, keeping the last image as it was loaded.
+    pntr_image* image = (argc > 4) ? pntr_image_copy(state->lastImage) : state->lastImage;
+    if (image == NULL) {
+        return TCL_Error(tcl, "out of memory");
+    }
 
     // The options apply in the order they're given, like cutting out an area, then scaling it.
     pntr_color tint = PNTR_WHITE;
@@ -1153,8 +1185,10 @@ static TCL_Result _pntr_tcl_image(TCL* tcl, int argc, const char* argv[], void* 
             return TCL_ERROR;
         }
     }
-    pntr_draw_image_tint(((pntr_tcl*)userdata)->image, image, v[0], v[1], tint);
-    pntr_unload_image(image);
+    pntr_draw_image_tint(state->image, image, v[0], v[1], tint);
+    if (image != state->lastImage) {
+        pntr_unload_image(image);
+    }
     return TCL_OK;
 }
 
@@ -1386,6 +1420,9 @@ static TCL_Result _pntr_tcl_screenshot(TCL* tcl, int argc, const char* argv[], v
     }
     char* path = _pntr_tcl_path(state, argv[1]);
     bool saved = path != NULL && pntr_save_image(image, path);
+    if (saved) {
+        _pntr_tcl_forget_image(state, path);
+    }
     if (image != state->image) {
         pntr_unload_image(image);
     }
@@ -1489,6 +1526,7 @@ static TCL_Result _pntr_tcl_tolerance(TCL* tcl, const char* text, int* tolerance
  */
 static TCL_Result _pntr_tcl_compare_image(TCL* tcl, pntr_tcl* state, const char* fileName, int tolerance, const char* diffFileName) {
     if (state->update) {
+        _pntr_tcl_forget_image(state, fileName);
         return pntr_save_image(state->image, fileName) ? TCL_OK : TCL_Error(tcl, "couldn't save \"%s\"", fileName);
     }
 
@@ -1706,6 +1744,7 @@ PNTR_API void pntr_unload_tcl(pntr_tcl* tcl) {
     TCL_Quit(tcl->tcl);
     pntr_unload_font(tcl->defaultFont);
     pntr_unload_font(tcl->loadedFont);
+    _pntr_tcl_forget_image(tcl, NULL);
     pntr_unload_memory(tcl->error);
     pntr_unload_memory(tcl);
 }

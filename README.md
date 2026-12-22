@@ -102,6 +102,8 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 
 Files that `image`, `font`, `screenshot` and `assert image` use are relative to the script running, like with `source`, or to the current directory when no script file is running.
 
+`image` keeps the last image it loaded, so drawing it again, like a sprite in a loop, doesn't load it again.
+
 `rotate` and `scale` keep pixels sharp, for pixel art, unless they're `smooth`.
 
 Colors are names like `red`, in any case, or hex like `#ff0000`, `#ff000080`, `#f00` and `#f008`. The names are pntr's: black, white, raywhite, gray, lightgray, darkgray, red, maroon, orange, yellow, gold, green, lime, darkgreen, skyblue, blue, darkblue, purple, violet, darkpurple, pink, magenta, beige, brown, darkbrown and blank. The tolerance is how far each color channel may be from the expected one, from 0 to 255. With `pntr_tcl::update` set, `assert image` saves the image to the file rather than comparing with it, which updates reference images.
