@@ -1153,6 +1153,13 @@ static TCL_Result _pntr_tcl_filter(TCL* tcl, const char* text, pntr_filter* filt
     return TCL_OK;
 }
 
+/**
+ * The smooth filter for resizing an image: averaging every pixel when scaling down, or blending neighbors when scaling up.
+ */
+static pntr_filter _pntr_tcl_smooth_filter(pntr_image* image, int width, int height) {
+    return (width <= image->width && height <= image->height) ? PNTR_FILTER_BOX : PNTR_FILTER_BILINEAR;
+}
+
 static TCL_Result _pntr_tcl_flip(TCL* tcl, int argc, const char* argv[], void* userdata) {
     if (TCL_CheckArgs(tcl, argc, 0, 1, "flip ?horizontal|vertical|both?") != TCL_OK) {
         return TCL_ERROR;
@@ -1185,9 +1192,8 @@ static TCL_Result _pntr_tcl_rotate(TCL* tcl, int argc, const char* argv[], void*
 
 static TCL_Result _pntr_tcl_scale(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
-    pntr_filter filter = PNTR_FILTER_NEARESTNEIGHBOR;
-    if (argc > 2 && strcmp(argv[argc - 1], "smooth") == 0) {
-        filter = PNTR_FILTER_BILINEAR;
+    bool smooth = argc > 2 && strcmp(argv[argc - 1], "smooth") == 0;
+    if (smooth) {
         argc--;
     }
     if (TCL_CheckArgs(tcl, argc, 1, 2, "scale factor ?smooth?, or scale width height ?smooth?") != TCL_OK) {
@@ -1215,6 +1221,7 @@ static TCL_Result _pntr_tcl_scale(TCL* tcl, int argc, const char* argv[], void* 
     if (v[0] <= 0 || v[1] <= 0) {
         return TCL_Error(tcl, "width and height must be positive");
     }
+    pntr_filter filter = smooth ? _pntr_tcl_smooth_filter(state->image, v[0], v[1]) : PNTR_FILTER_NEARESTNEIGHBOR;
     return _pntr_tcl_adopt(tcl, state, pntr_image_resize(state->image, v[0], v[1], filter));
 }
 
@@ -1346,7 +1353,7 @@ static TCL_Result _pntr_tcl_ascii(TCL* tcl, int argc, const char* argv[], void* 
     // Characters are about twice as tall as they are wide.
     int rows = columns * state->image->height / state->image->width / 2;
     rows = (rows > 0) ? rows : 1;
-    pntr_image* scaled = pntr_image_resize(state->image, columns, rows, PNTR_FILTER_BILINEAR);
+    pntr_image* scaled = pntr_image_resize(state->image, columns, rows, _pntr_tcl_smooth_filter(state->image, columns, rows));
     if (scaled == NULL) {
         return TCL_Error(tcl, "couldn't scale the image");
     }

@@ -452,6 +452,10 @@ MODULE(pntr_tcl, {
         STREQUALS(pntr_tcl_error(tcl), "expected integer but got \"x\"");
         EQUALS(pntr_tcl_eval(tcl, "size"), true);
         STREQUALS(pntr_tcl_error(tcl), "64 4");
+
+        // Scaling down smoothly averages every pixel, so thin lines aren't skipped.
+        EQUALS(pntr_tcl_eval(tcl, "size 64 8; clear black; fillrect 1 0 1 8 white; scale 0.25 smooth; assert pixel 0 0 #404040 1; assert pixel 1 0 black; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "16 2");
         test_unload(tcl);
     });
 
