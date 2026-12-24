@@ -114,6 +114,9 @@
  * Files that `image`, `font`, `screenshot` and `assert image` use are relative to the script running,
  * like with `source`, or to the current directory when no script file is running.
  *
+ * Commands that take any number of points, like `polyline` and `spline`, also take them as lists, like
+ * `spline red $points`.
+ *
  * `rotate` and `scale` keep pixels sharp, for pixel art, unless they're `smooth`. The commands that change
  * the image's size, `size`, `rotate`, `scale` and `crop`, change it in place, so pntr_tcl::image stays the same pointer.
  *
@@ -578,16 +581,23 @@ static TCL_Result _pntr_tcl_pixel(TCL* tcl, int argc, const char* argv[], void* 
 }
 
 /**
+ * Checks that a line thickness is from 1 to PNTR_TCL_MAX_THICKNESS.
+ */
+static TCL_Result _pntr_tcl_check_thickness(TCL* tcl, int thickness) {
+    if (thickness < 1 || thickness > PNTR_TCL_MAX_THICKNESS) {
+        return TCL_Error(tcl, "thickness must be from 1 to %d", PNTR_TCL_MAX_THICKNESS);
+    }
+    return TCL_OK;
+}
+
+/**
  * Parses a line thickness, from 1 to PNTR_TCL_MAX_THICKNESS.
  */
 static TCL_Result _pntr_tcl_thickness(TCL* tcl, const char* text, int* thickness) {
     if (pntr_tcl_get_int(tcl, text, thickness) != TCL_OK) {
         return TCL_ERROR;
     }
-    if (*thickness < 1 || *thickness > PNTR_TCL_MAX_THICKNESS) {
-        return TCL_Error(tcl, "thickness must be from 1 to %d", PNTR_TCL_MAX_THICKNESS);
-    }
-    return TCL_OK;
+    return _pntr_tcl_check_thickness(tcl, *thickness);
 }
 
 /**
@@ -846,27 +856,47 @@ static int _pntr_tcl_spline_segments(const pntr_vector* points, int count) {
 
 /**
  * Runs polyline, polygon, fillpolygon, spline and fillspline: a color, an optional thickness, then pairs of points.
+ * Each argument after the color is a number or a list of them, and an odd one out is the thickness.
  */
 static TCL_Result _pntr_tcl_points(TCL* tcl, int argc, const char* argv[], pntr_tcl* state, int minimum, bool thick, int kind, const char* usage) {
     pntr_color color;
     if (argc < 2 || pntr_tcl_get_color(tcl, argv[1], &color) != TCL_OK) {
         return (argc < 2) ? TCL_WrongArgs(tcl, usage) : TCL_ERROR;
     }
-    int first = (thick && argc % 2 == 1) ? 3 : 2;
-    int thickness = 1;
-    if (first == 3 && _pntr_tcl_thickness(tcl, argv[2], &thickness) != TCL_OK) {
-        return TCL_ERROR;
+
+    // Every number, with room for the thickness.
+    int values[PNTR_TCL_MAX_POINTS * 2 + 1];
+    int total = 0;
+    for (int i = 2; i < argc; i++) {
+        int count = 0;
+        char** items = TCL_SplitList(tcl, argv[i], &count);
+        if (items == NULL) {
+            return TCL_ERROR;
+        }
+        TCL_Result result = (count > PNTR_TCL_MAX_POINTS * 2 + 1 - total) ? TCL_WrongArgs(tcl, usage) : TCL_OK;
+        for (int j = 0; j < count && result == TCL_OK; j++) {
+            result = pntr_tcl_get_int(tcl, items[j], &values[total++]);
+        }
+        TCL_Free(items);
+        if (result != TCL_OK) {
+            return TCL_ERROR;
+        }
     }
-    int count = (argc - first) / 2;
-    if (count < minimum || (argc - first) % 2 != 0 || count > PNTR_TCL_MAX_POINTS) {
+
+    int first = total % 2;
+    int count = total / 2;
+    if (count < minimum || (first == 1 && !thick)) {
         return TCL_WrongArgs(tcl, usage);
+    }
+    int thickness = (first == 1) ? values[0] : 1;
+    if (_pntr_tcl_check_thickness(tcl, thickness) != TCL_OK) {
+        return TCL_ERROR;
     }
 
     pntr_vector points[PNTR_TCL_MAX_POINTS];
     for (int i = 0; i < count; i++) {
-        if (pntr_tcl_get_int(tcl, argv[first + i * 2], &points[i].x) != TCL_OK || pntr_tcl_get_int(tcl, argv[first + i * 2 + 1], &points[i].y) != TCL_OK) {
-            return TCL_ERROR;
-        }
+        points[i].x = values[first + i * 2];
+        points[i].y = values[first + i * 2 + 1];
     }
     if (kind == 0) {
         pntr_draw_polyline_thick(state->image, points, count, thickness, color);

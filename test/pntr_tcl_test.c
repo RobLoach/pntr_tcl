@@ -208,6 +208,44 @@ MODULE(pntr_tcl, {
         test_unload(tcl);
     });
 
+    IT("points as lists", {
+        pntr_tcl* tcl = test_tcl();
+
+        // Numbers, lists and both together draw the same, with or without a thickness.
+        const char* scripts[] = {
+            "polyline red 3 4 4 30 8 20 30",
+            "polyline red 3 {4 4 30 8 20 30}",
+            "polyline red {3 4 4 30 8 20 30}",
+            "polyline red 3 {4 4} {30 8} {} 20 30",
+            "set p {4 4 30 8}; lappend p 20 30; polyline red 3 $p"
+        };
+        pntr_image* expected = NULL;
+        for (int i = 0; i < 5; i++) {
+            EQUALS(pntr_tcl_eval(tcl, "size 40 40; clear black"), true);
+            EQUALS(pntr_tcl_eval(tcl, scripts[i]), true);
+            if (expected == NULL) {
+                expected = pntr_image_copy(tcl->image);
+            }
+            EQUALS(memcmp(expected->data, tcl->image->data, 40 * 40 * sizeof(pntr_color)), 0);
+        }
+        pntr_unload_image(expected);
+        EQUALS(pntr_tcl_eval(tcl, "assert pixel 4 4 red; clear black; fillpolygon red {10 10 30 10 20 30}; assert pixel 20 15 red; set p {20 4 36 20 20 36 4 20}; fillspline blue $p; spline white $p [lrange $p 0 1]; assert pixel 20 20 blue; assert pixel 4 20 white"), true);
+
+        EQUALS(pntr_tcl_eval(tcl, "polyline red {0 0 1 x}"), false);
+        STREQUALS(pntr_tcl_error(tcl), "expected integer but got \"x\"");
+        EQUALS(pntr_tcl_eval(tcl, "polyline red {65 0 0 1 1}"), false);
+        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64");
+        EQUALS(pntr_tcl_eval(tcl, "polyline red \"{0 0\""), false);
+        EQUALS(pntr_tcl_eval(tcl, "fillpolygon red {0 0 1 1 2 2 3}"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"fillpolygon color x1 y1 x2 y2 x3 y3 ...\"");
+
+        // As many points as fit, with a thickness, and one number too many.
+        EQUALS(pntr_tcl_eval(tcl, "set p 2; for {set i 0} {$i < 512} {incr i} {lappend p $i $i}; polyline red $p"), true);
+        EQUALS(pntr_tcl_eval(tcl, "polyline red $p 1"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"polyline color ?thickness? x1 y1 x2 y2 ...\"");
+        test_unload(tcl);
+    });
+
     IT("arcs", {
         pntr_tcl* tcl = test_tcl();
 
