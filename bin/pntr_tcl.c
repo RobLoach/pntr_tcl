@@ -10,8 +10,8 @@
  *
  * Files stop at the first error, printing where it is. With no files, commands come from stdin,
  * each running once it's complete, so another program can drive it: each replies with a line,
- * which is its result, or "error: stdin:3: ..." without stopping. Either way, the exit code is 1
- * if anything failed.
+ * which is its result, or "error: stdin:3: ..." without stopping. One that's unfinished when the
+ * input ends fails, like in a file. Either way, the exit code is 1 if anything failed.
  *
  * The arguments after -- are the scripts' $argv, with $argc of them, like Tcl's tclsh, and $argv0
  * is the first file.
@@ -49,9 +49,15 @@ static bool run_stdin(pntr_tcl* tcl) {
     command[0] = '\0';
     int lines = 0;
     int start = 1;
-    while (fgets(line, sizeof(line), stdin) != NULL) {
+    bool ended = false;
+    while (!ended) {
+        // A command that's unfinished when the input ends still runs, to fail with what it's missing.
+        ended = fgets(line, sizeof(line), stdin) == NULL;
+        if (ended && length == 0) {
+            break;
+        }
         lines++;
-        size_t lineLength = strlen(line);
+        size_t lineLength = ended ? 0 : strlen(line);
         if (length + lineLength + 1 > capacity) {
             capacity = (length + lineLength + 1) * 2;
             char* grown = (char*)realloc(command, capacity);
@@ -61,9 +67,10 @@ static bool run_stdin(pntr_tcl* tcl) {
             }
             command = grown;
         }
-        memcpy(command + length, line, lineLength + 1);
+        memcpy(command + length, line, lineLength);
         length += lineLength;
-        if (!pntr_tcl_is_complete(command)) {
+        command[length] = '\0';
+        if (!ended && !pntr_tcl_is_complete(command)) {
             continue;
         }
 
