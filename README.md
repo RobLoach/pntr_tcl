@@ -89,7 +89,7 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 | `gradient x y width height topLeft topRight bottomLeft bottomRight` | Draw a rectangle blending between its corner colors. |
 | `text x y color text` | Draw text with pntr_tcl::font, or the default font. |
 | `textsize text` | Get how big text is when drawn, as "width height". |
-| `font file ?size?`, `font file characters`, `font default` | Use a TTF font, a BMFont image with its characters, or the default font. |
+| `font file ?size?`, `font file characters`, `font file width height characters`, `font default` | Use a TTF font, a BMFont image with its characters, a TTY font image with its characters in a grid of the width and height, or the default font. |
 | `image file x y` | Draw an image file. |
 | `size ?width height ?color??` | Get the image's size as "width height", or resize the canvas, keeping the image at the top left. |
 | `flip ?direction?` | Mirror the image, `horizontal` by default, `vertical` or `both`. |

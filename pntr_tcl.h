@@ -94,7 +94,7 @@
  * | `gradient x y width height topLeft topRight bottomLeft bottomRight` | Draw a rectangle blending between its corner colors. |
  * | `text x y color text` | Draw text with pntr_tcl::font, or the default font. |
  * | `textsize text` | Get how big text is when drawn, as "width height". |
- * | `font file ?size?`, `font file characters`, `font default` | Use a TTF font, a BMFont image with its characters, or the default font. |
+ * | `font file ?size?`, `font file characters`, `font file width height characters`, `font default` | Use a TTF font, a BMFont image with its characters, a TTY font image with its characters in a grid of the width and height, or the default font. |
  * | `image file x y` | Draw an image file. |
  * | `size ?width height ?color??` | Get the image's size as "width height", or resize the canvas, keeping the image at the top left. |
  * | `flip ?direction?` | Mirror the image, `horizontal` by default, `vertical` or `both`. |
@@ -1095,14 +1095,37 @@ static bool _pntr_tcl_has_extension(const char* fileName, const char* extension)
 
 static TCL_Result _pntr_tcl_font(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
-    if (TCL_CheckArgs(tcl, argc, 1, 2, "font file ?size?, font file characters, or font default") != TCL_OK) {
-        return TCL_ERROR;
+    static const char* usage = "font file ?size?, font file characters, font file width height characters, or font default";
+    if (TCL_CheckArgs(tcl, argc, 1, 4, usage) != TCL_OK || argc == 4) {
+        return (argc == 4) ? TCL_WrongArgs(tcl, usage) : TCL_ERROR;
     }
     pntr_font* font = NULL;
     if (strcmp(argv[1], "default") == 0 && argc > 2) {
-        return TCL_WrongArgs(tcl, "font file ?size?, font file characters, or font default");
+        return TCL_WrongArgs(tcl, usage);
     }
-    if (strcmp(argv[1], "default") != 0) {
+
+    // A TTY font is an image of characters in a grid, each the width and height.
+    if (argc == 5) {
+        int size[2];
+        if (_pntr_tcl_ints(tcl, argv, 2, 2, size) != TCL_OK) {
+            return TCL_ERROR;
+        }
+        if (size[0] < 1 || size[1] < 1 || size[0] > PNTR_TCL_MAX_FONT_SIZE || size[1] > PNTR_TCL_MAX_FONT_SIZE) {
+            return TCL_Error(tcl, "character width and height must be from 1 to %d", PNTR_TCL_MAX_FONT_SIZE);
+        }
+        char* path = _pntr_tcl_path(state, argv[1]);
+        if (path == NULL) {
+            return TCL_Error(tcl, "out of memory");
+        }
+        font = pntr_load_font_tty(path, size[0], size[1], argv[4]);
+        if (font == NULL) {
+            TCL_Error(tcl, "couldn't load \"%s\"", path);
+            pntr_unload_memory(path);
+            return TCL_ERROR;
+        }
+        pntr_unload_memory(path);
+    }
+    else if (strcmp(argv[1], "default") != 0) {
         bool ttf = _pntr_tcl_has_extension(argv[1], ".ttf");
         int size = 16;
         if (ttf && argc > 2 && pntr_tcl_get_int(tcl, argv[2], &size) != TCL_OK) {
