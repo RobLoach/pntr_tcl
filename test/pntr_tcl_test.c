@@ -420,6 +420,29 @@ MODULE(pntr_tcl, {
         test_unload(tcl);
     });
 
+    IT("text -width, -align", {
+        pntr_tcl* tcl = test_tcl();
+
+        // Each is drawn the same as the text placed by hand, with the default font's 8x8 characters.
+        EQUALS(pntr_tcl_eval(tcl, "text 0 0 white {aa aa} -width 20; screenshot pntr_tcl_test_text.png; clear black; text 0 0 white \"aa\\naa\"; assert image pntr_tcl_test_text.png"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; text 0 0 white {abcdef g} -width 8; screenshot pntr_tcl_test_text.png; clear black; text 0 0 white \"abcdef\\ng\"; assert image pntr_tcl_test_text.png"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; text 16 0 white Hi -align center; screenshot pntr_tcl_test_text.png; clear black; text 8 0 white Hi; assert image pntr_tcl_test_text.png"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; text 32 0 white Hi -align right; screenshot pntr_tcl_test_text.png; clear black; text 16 0 white Hi; assert image pntr_tcl_test_text.png"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; text 0 0 white {aa bb} -width 32 -align right; screenshot pntr_tcl_test_text.png; clear black; text 16 0 white aa; text 16 8 white bb; assert image pntr_tcl_test_text.png"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; text 0 0 white {aa bb} -align center -width 32; screenshot pntr_tcl_test_text.png; clear black; text 8 0 white aa; text 8 8 white bb; assert image pntr_tcl_test_text.png"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; text 0 0 white Hi -align left; screenshot pntr_tcl_test_text.png; clear black; text 0 0 white Hi; assert image pntr_tcl_test_text.png"), true);
+
+        EQUALS(pntr_tcl_eval(tcl, "text 0 0 white Hi -width 0"), false);
+        STREQUALS(pntr_tcl_error(tcl), "width must be positive");
+        EQUALS(pntr_tcl_eval(tcl, "text 0 0 white Hi -align middle"), false);
+        STREQUALS(pntr_tcl_error(tcl), "expected left, center or right but got \"middle\"");
+        EQUALS(pntr_tcl_eval(tcl, "text 0 0 white Hi -size 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "unknown option \"-size\", use -width or -align");
+        EQUALS(pntr_tcl_eval(tcl, "text 0 0 white Hi -width"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"text x y color text ?-width width? ?-align left|center|right?\"");
+        test_unload(tcl);
+    });
+
     IT("size", {
         pntr_tcl* tcl = test_tcl();
         pntr_image* image = tcl->image;
