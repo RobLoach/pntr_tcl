@@ -78,6 +78,8 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 | `filltriangle x1 y1 x2 y2 x3 y3 color` | Draw a filled triangle. |
 | `polygon color ?thickness? x1 y1 x2 y2 x3 y3 ...` | Draw a polygon outline. |
 | `fillpolygon color x1 y1 x2 y2 x3 y3 ...` | Draw a filled polygon. |
+| `spline color ?thickness? x1 y1 x2 y2 ...` | Draw a smooth curve through points. Repeat the first point at the end to close it. |
+| `fillspline color x1 y1 x2 y2 x3 y3 ...` | Draw a filled shape with a smooth outline through points. |
 | `circle x y radius color ?thickness?` | Draw a circle outline. |
 | `fillcircle x y radius color` | Draw a filled circle. |
 | `ellipse x y radiusX radiusY color ?thickness?` | Draw an ellipse outline. |

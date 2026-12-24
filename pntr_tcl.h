@@ -83,6 +83,8 @@
  * | `filltriangle x1 y1 x2 y2 x3 y3 color` | Draw a filled triangle. |
  * | `polygon color ?thickness? x1 y1 x2 y2 x3 y3 ...` | Draw a polygon outline. |
  * | `fillpolygon color x1 y1 x2 y2 x3 y3 ...` | Draw a filled polygon. |
+ * | `spline color ?thickness? x1 y1 x2 y2 ...` | Draw a smooth curve through points. Repeat the first point at the end to close it. |
+ * | `fillspline color x1 y1 x2 y2 x3 y3 ...` | Draw a filled shape with a smooth outline through points. |
  * | `circle x y radius color ?thickness?` | Draw a circle outline. |
  * | `fillcircle x y radius color` | Draw a filled circle. |
  * | `ellipse x y radiusX radiusY color ?thickness?` | Draw an ellipse outline. |
@@ -824,7 +826,26 @@ static TCL_Result _pntr_tcl_fillellipse(TCL* tcl, int argc, const char* argv[], 
 }
 
 /**
- * Runs polyline, polygon and fillpolygon: a color, an optional thickness, then pairs of points.
+ * The segments to draw between each two points of a spline: one for about every 4 pixels of the longest
+ * gap, so it's smooth at any size, up to 8 * PNTR_TCL_MAX_POINTS in all.
+ */
+static int _pntr_tcl_spline_segments(const pntr_vector* points, int count) {
+    double longest = 0.0;
+    for (int i = 0; i < count; i++) {
+        // From the last point back to the first too, as fillspline closes its outline.
+        pntr_vector next = points[(i + 1) % count];
+        double dx = (double)next.x - (double)points[i].x;
+        double dy = (double)next.y - (double)points[i].y;
+        double length = (dx < 0.0 ? -dx : dx) + (dy < 0.0 ? -dy : dy);
+        longest = (length > longest) ? length : longest;
+    }
+    int most = 8 * PNTR_TCL_MAX_POINTS / count;
+    double segments = longest / 4.0;
+    return (segments < 1.0) ? 1 : (segments > (double)most) ? most : (int)segments;
+}
+
+/**
+ * Runs polyline, polygon, fillpolygon, spline and fillspline: a color, an optional thickness, then pairs of points.
  */
 static TCL_Result _pntr_tcl_points(TCL* tcl, int argc, const char* argv[], pntr_tcl* state, int minimum, bool thick, int kind, const char* usage) {
     pntr_color color;
@@ -853,8 +874,14 @@ static TCL_Result _pntr_tcl_points(TCL* tcl, int argc, const char* argv[], pntr_
     else if (kind == 1) {
         pntr_draw_polygon_thick(state->image, points, count, thickness, color);
     }
-    else {
+    else if (kind == 2) {
         pntr_draw_polygon_fill(state->image, points, count, color);
+    }
+    else if (kind == 3) {
+        pntr_draw_spline_thick(state->image, points, count, _pntr_tcl_spline_segments(points, count), thickness, color);
+    }
+    else {
+        pntr_draw_spline_fill(state->image, points, count, _pntr_tcl_spline_segments(points, count), color);
     }
     return TCL_OK;
 }
@@ -869,6 +896,14 @@ static TCL_Result _pntr_tcl_polygon(TCL* tcl, int argc, const char* argv[], void
 
 static TCL_Result _pntr_tcl_fillpolygon(TCL* tcl, int argc, const char* argv[], void* userdata) {
     return _pntr_tcl_points(tcl, argc, argv, (pntr_tcl*)userdata, 3, false, 2, "fillpolygon color x1 y1 x2 y2 x3 y3 ...");
+}
+
+static TCL_Result _pntr_tcl_spline(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    return _pntr_tcl_points(tcl, argc, argv, (pntr_tcl*)userdata, 2, true, 3, "spline color ?thickness? x1 y1 x2 y2 ...");
+}
+
+static TCL_Result _pntr_tcl_fillspline(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    return _pntr_tcl_points(tcl, argc, argv, (pntr_tcl*)userdata, 3, false, 4, "fillspline color x1 y1 x2 y2 x3 y3 ...");
 }
 
 /**
@@ -1153,6 +1188,13 @@ static TCL_Result _pntr_tcl_filter(TCL* tcl, const char* text, pntr_filter* filt
     return TCL_OK;
 }
 
+/**
+ * The smooth filter for resizing an image: averaging every pixel when scaling down, or blending neighbors when scaling up.
+ */
+static pntr_filter _pntr_tcl_smooth_filter(pntr_image* image, int width, int height) {
+    return (width <= image->width && height <= image->height) ? PNTR_FILTER_BOX : PNTR_FILTER_BILINEAR;
+}
+
 static TCL_Result _pntr_tcl_flip(TCL* tcl, int argc, const char* argv[], void* userdata) {
     if (TCL_CheckArgs(tcl, argc, 0, 1, "flip ?horizontal|vertical|both?") != TCL_OK) {
         return TCL_ERROR;
@@ -1185,9 +1227,8 @@ static TCL_Result _pntr_tcl_rotate(TCL* tcl, int argc, const char* argv[], void*
 
 static TCL_Result _pntr_tcl_scale(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
-    pntr_filter filter = PNTR_FILTER_NEARESTNEIGHBOR;
-    if (argc > 2 && strcmp(argv[argc - 1], "smooth") == 0) {
-        filter = PNTR_FILTER_BILINEAR;
+    bool smooth = argc > 2 && strcmp(argv[argc - 1], "smooth") == 0;
+    if (smooth) {
         argc--;
     }
     if (TCL_CheckArgs(tcl, argc, 1, 2, "scale factor ?smooth?, or scale width height ?smooth?") != TCL_OK) {
@@ -1215,6 +1256,7 @@ static TCL_Result _pntr_tcl_scale(TCL* tcl, int argc, const char* argv[], void* 
     if (v[0] <= 0 || v[1] <= 0) {
         return TCL_Error(tcl, "width and height must be positive");
     }
+    pntr_filter filter = smooth ? _pntr_tcl_smooth_filter(state->image, v[0], v[1]) : PNTR_FILTER_NEARESTNEIGHBOR;
     return _pntr_tcl_adopt(tcl, state, pntr_image_resize(state->image, v[0], v[1], filter));
 }
 
@@ -1346,7 +1388,7 @@ static TCL_Result _pntr_tcl_ascii(TCL* tcl, int argc, const char* argv[], void* 
     // Characters are about twice as tall as they are wide.
     int rows = columns * state->image->height / state->image->width / 2;
     rows = (rows > 0) ? rows : 1;
-    pntr_image* scaled = pntr_image_resize(state->image, columns, rows, PNTR_FILTER_BILINEAR);
+    pntr_image* scaled = pntr_image_resize(state->image, columns, rows, _pntr_tcl_smooth_filter(state->image, columns, rows));
     if (scaled == NULL) {
         return TCL_Error(tcl, "couldn't scale the image");
     }
@@ -1609,6 +1651,8 @@ PNTR_API pntr_tcl* pntr_load_tcl(pntr_image* image) {
         {"filltriangle", _pntr_tcl_filltriangle, state},
         {"polygon", _pntr_tcl_polygon, state},
         {"fillpolygon", _pntr_tcl_fillpolygon, state},
+        {"spline", _pntr_tcl_spline, state},
+        {"fillspline", _pntr_tcl_fillspline, state},
         {"circle", _pntr_tcl_circle, state},
         {"fillcircle", _pntr_tcl_fillcircle, state},
         {"ellipse", _pntr_tcl_ellipse, state},

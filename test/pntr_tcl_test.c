@@ -183,6 +183,31 @@ MODULE(pntr_tcl, {
         test_unload(tcl);
     });
 
+    IT("spline, fillspline", {
+        pntr_tcl* tcl = test_tcl();
+
+        // It passes through every point, bulging past a straight line between them.
+        EQUALS(pntr_tcl_eval(tcl, "size 40 40; clear black; spline white 4 30 14 10 26 10 36 30; assert pixel 4 30 white; assert pixel 14 10 white; assert pixel 26 10 white; assert pixel 36 30 white; assert pixel 20 10 black; assert pixel 20 20 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; spline red 3 2 20 38 20; assert pixel 20 19 red; assert pixel 20 21 red; assert pixel 20 23 black"), true);
+
+        // Repeating the first point closes it, without filling it.
+        EQUALS(pntr_tcl_eval(tcl, "clear black; spline white 20 4 36 20 20 36 4 20 20 4; assert pixel 4 20 white; assert pixel 20 20 black"), true);
+
+        // Filled, it's rounder than the polygon through the same points.
+        EQUALS(pntr_tcl_eval(tcl, "clear black; fillspline white 20 4 36 20 20 36 4 20; assert pixel 20 20 white; assert pixel 11 11 white; assert pixel 1 1 black; clear black; fillpolygon white 20 4 36 20 20 36 4 20; assert pixel 11 11 black"), true);
+
+        // Huge splines are drawn with a limited number of segments.
+        EQUALS(pntr_tcl_eval(tcl, "spline red 64 -1000000 -1000000 1000000 -1000000 -1000000 1000000 1000000 1000000; fillspline red -1000000 -1000000 1000000 -1000000 1000000 1000000"), true);
+
+        EQUALS(pntr_tcl_eval(tcl, "spline red 0 0"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"spline color ?thickness? x1 y1 x2 y2 ...\"");
+        EQUALS(pntr_tcl_eval(tcl, "spline red 65 0 0 1 1"), false);
+        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64");
+        EQUALS(pntr_tcl_eval(tcl, "fillspline red 0 0 1 1"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"fillspline color x1 y1 x2 y2 x3 y3 ...\"");
+        test_unload(tcl);
+    });
+
     IT("arcs", {
         pntr_tcl* tcl = test_tcl();
 
@@ -452,6 +477,10 @@ MODULE(pntr_tcl, {
         STREQUALS(pntr_tcl_error(tcl), "expected integer but got \"x\"");
         EQUALS(pntr_tcl_eval(tcl, "size"), true);
         STREQUALS(pntr_tcl_error(tcl), "64 4");
+
+        // Scaling down smoothly averages every pixel, so thin lines aren't skipped.
+        EQUALS(pntr_tcl_eval(tcl, "size 64 8; clear black; fillrect 1 0 1 8 white; scale 0.25 smooth; assert pixel 0 0 #404040 1; assert pixel 1 0 black; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "16 2");
         test_unload(tcl);
     });
 
