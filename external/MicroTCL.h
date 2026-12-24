@@ -737,7 +737,12 @@ MICROTCL_API void TCL_SetTrace(TCL* tcl, TCL_TraceFunc func, void* userdata);
  * - MICROTCL_NO_FORMAT, MICROTCL_NO_SCAN, MICROTCL_NO_UPLEVEL, MICROTCL_NO_SOURCE: Leave out
  *   `format`, `scan`, `upvar` and `uplevel`, or `source`.
  * - MICROTCL_NO_EXPR_FUNCTIONS, MICROTCL_NO_MATH: Leave out `expr` functions, or only math.h's.
+ * - MICROTCL_NO_RAND: Leave out only `rand()` and `srand()`.
  * - MICROTCL_SQRTF, MICROTCL_SINF, and the like: The math.h functions, which may need -lm.
+ * - MICROTCL_RAND(tcl), MICROTCL_SRAND(tcl, seed): `rand()`, a float from 0 up to but not
+ *   including 1, and `srand()`, which gives the first MICROTCL_RAND() after it. Define both or neither.
+ * - MICROTCL_SEED: What the built-in `rand()` starts from, the same each time by default. Seeds that
+ *   are close, like `time(NULL)` a second later, give a first number that's close too.
  */
 #define MICROTCL_IMPLEMENTATION
 #endif /* __DOXYGEN */
@@ -893,6 +898,24 @@ MICROTCL_API void TCL_SetTrace(TCL* tcl, TCL_TraceFunc func, void* userdata);
 #endif
 #endif
 
+// The expr functions rand() and srand(). A replacement for one couldn't use the other's numbers.
+#if (defined(MICROTCL_NO_FLOAT) || defined(MICROTCL_NO_EXPR_FUNCTIONS)) && !defined(MICROTCL_NO_RAND)
+#define MICROTCL_NO_RAND
+#endif
+#ifndef MICROTCL_NO_RAND
+#if defined(MICROTCL_RAND) != defined(MICROTCL_SRAND)
+#error "MICROTCL_RAND and MICROTCL_SRAND need each other, as srand() seeds rand()"
+#endif
+#ifndef MICROTCL_RAND
+#define MICROTCL_RAND(tcl) MicroTCL_Random(tcl)
+#define MICROTCL_SRAND(tcl, seed) MicroTCL_SeedRandom((tcl), (seed))
+#define MICROTCL_BUILTIN_RAND
+#ifndef MICROTCL_SEED
+#define MICROTCL_SEED 123459876
+#endif
+#endif
+#endif
+
 #ifndef MICROTCL_MAX_DEPTH
 /**
  * The default for how deeply scripts can nest. See TCL_SetDepthLimit().
@@ -1013,6 +1036,9 @@ struct TCL {
 #ifndef MICROTCL_NO_SOURCE
     TCL_ReadFileFunc readFile;
     void* readFileUserData;
+#endif
+#ifdef MICROTCL_BUILTIN_RAND
+    int seed; /* For rand(), from 1 to 2147483646. */
 #endif
     void* userdata;
 };
@@ -2215,6 +2241,61 @@ static int MicroTCL_WordLine(const MicroTCL_Eval* eval, const char* word) {
     return 0;
 }
 
+static TCL_Result MicroTCL_ListNext(TCL* tcl, const char** text, MicroTCL_String* element, int* found);
+
+/*
+ * Adds a word to the words of a command, from the script at text, or as the next element of a list
+ * for {*}. Returns with found as 0, without adding one, at the end of the list.
+ */
+static TCL_Result MicroTCL_AddWord(TCL* tcl, const char** text, int nested, int list, MicroTCL_String* words, int* found) {
+    size_t offset = words->length;
+    const char* word = *text;
+    MicroTCL_WordHeader header;
+    header.length = 0;
+    header.source = NULL;
+    words->limit = (size_t)-1;
+    if (!MicroTCL_StringAppend(words, (const char*)&header, sizeof(header))) {
+        return MicroTCL_OutOfMemory(tcl);
+    }
+
+    // Each word can grow as far as the string limit allows, apart from the others.
+    words->limit = words->length + ((tcl->stringLimit > 0) ? tcl->stringLimit : (size_t)MICROTCL_MAX_STRING);
+    *found = 1;
+    TCL_Result result = list ? MicroTCL_ListNext(tcl, text, words, found) : MicroTCL_ParseWord(tcl, text, nested, words);
+    words->limit = (size_t)-1;
+    if (result != TCL_OK) {
+        return result;
+    }
+    if (!*found) {
+        words->length = offset;
+        return TCL_OK;
+    }
+    if (!MicroTCL_StringAppendChar(words, '\0')) {
+        return MicroTCL_OutOfMemory(tcl);
+    }
+    header.length = words->length - offset - sizeof(header) - 1;
+    // {Braces} are the same as what's written, unless a backslash and newline became a space.
+    if (!list && *word == '{' && (size_t)(*text - word) == header.length + 2) {
+        header.source = word + 1;
+    }
+    MICROTCL_MEMCPY(words->data + offset, &header, sizeof(header));
+    return TCL_OK;
+}
+
+/* Adds each element of the list in the word at text, which follows a {*}, as a word of its own. */
+static TCL_Result MicroTCL_ExpandWord(TCL* tcl, const char** text, int nested, MicroTCL_String* words, int* count) {
+    MicroTCL_String list = MicroTCL_StringNew(tcl);
+    TCL_Result result = MicroTCL_ParseWord(tcl, text, nested, &list);
+    const char* p = MicroTCL_StringText(&list);
+    int found = 1;
+    while (result == TCL_OK && found) {
+        result = MicroTCL_AddWord(tcl, &p, nested, 1, words, &found);
+        *count += found;
+    }
+    MicroTCL_StringFree(&list);
+    return result;
+}
+
 /*
  * Evaluates the commands in a script. When nested, it's a [command substitution], which ends at
  * its ], and next is set to just after it. The line is where the script starts in the script given
@@ -2245,7 +2326,6 @@ static TCL_Result MicroTCL_EvalScript(TCL* tcl, const char* script, int nested, 
     // The words of each command, one after another in a string that's reused for each command.
     // Each word is after its length, and ends with a '\0', so it can hold a '\0' of its own.
     MicroTCL_String words = MicroTCL_StringNew(tcl);
-    size_t wordLimit = (tcl->stringLimit > 0) ? tcl->stringLimit : (size_t)MICROTCL_MAX_STRING;
     for (;;) {
         // Between commands.
         while (MicroTCL_IsSpace(*p) || *p == '\n' || *p == ';' || (p[0] == '\\' && p[1] == '\n')) {
@@ -2280,33 +2360,23 @@ static TCL_Result MicroTCL_EvalScript(TCL* tcl, const char* script, int nested, 
             if (MicroTCL_IsWordEnd(p, nested)) {
                 break;
             }
-            size_t offset = words.length;
-            MicroTCL_WordHeader header;
-            header.length = 0;
-            header.source = NULL;
-            words.limit = (size_t)-1;
-            if (!MicroTCL_StringAppend(&words, (const char*)&header, sizeof(header))) {
-                result = MicroTCL_OutOfMemory(tcl);
-                break;
+            // {*} right before a word expands it. On its own, it's only a * in {braces}.
+            if (p[0] == '{' && p[1] == '*' && p[2] == '}' && !MicroTCL_IsWordEnd(p + 3, nested)) {
+                p += 3;
+                result = MicroTCL_ExpandWord(tcl, &p, nested, &words, &count);
             }
-            // Each word can grow as far as the string limit allows, apart from the others.
-            const char* word = p;
-            words.limit = words.length + wordLimit;
-            result = MicroTCL_ParseWord(tcl, &p, nested, &words);
-            words.limit = (size_t)-1;
-            if (result == TCL_OK && !MicroTCL_StringAppendChar(&words, '\0')) {
-                result = MicroTCL_OutOfMemory(tcl);
+            else {
+                int found = 0;
+                result = MicroTCL_AddWord(tcl, &p, nested, 0, &words, &found);
+                count += found;
             }
             if (result != TCL_OK) {
                 break;
             }
-            header.length = words.length - offset - sizeof(header) - 1;
-            // {Braces} are the same as what's written, unless a backslash and newline became a space.
-            if (*word == '{' && (size_t)(p - word) == header.length + 2) {
-                header.source = word + 1;
-            }
-            MICROTCL_MEMCPY(words.data + offset, &header, sizeof(header));
-            count++;
+        }
+        // Only {*} with empty lists leaves no words, which does nothing.
+        if (result == TCL_OK && count == 0) {
+            MicroTCL_ResetResult(tcl);
         }
 
         if (result == TCL_OK && count > 0) {
@@ -3520,6 +3590,50 @@ static int MicroTCL_ExprMath(MicroTCL_Expr* expr, const char* name, MicroTCL_Val
 }
 #endif
 
+#ifdef MICROTCL_BUILTIN_RAND
+/* Start the numbers from a seed. 0 and 2147483647 would only ever give 0, so they become others. */
+static void MicroTCL_SeedRandom(TCL* tcl, int seed) {
+    seed &= 0x7FFFFFFF;
+    if (seed == 0 || seed == 0x7FFFFFFF) {
+        seed ^= 123459876;
+    }
+    tcl->seed = seed;
+}
+
+/* The next number, the same as Tcl's, from the "minimal standard" generator of Park and Miller. */
+static float MicroTCL_Random(TCL* tcl) {
+    // 16807 * seed % 2147483647, in steps that stay within an int.
+    int high = tcl->seed / 127773;
+    int seed = 16807 * (tcl->seed - high * 127773) - 2836 * high;
+    if (seed < 0) {
+        seed += 2147483647;
+    }
+    tcl->seed = seed;
+
+    // A float holds 24 bits, so 23 of them and a half are never rounded up to 1, or down to 0.
+    return ((float)(seed >> 8) + 0.5f) / 8388608.0f;
+}
+#endif
+
+#ifndef MICROTCL_NO_RAND
+/* rand(), and srand(seed), which starts its numbers over and gives the first. */
+static int MicroTCL_ExprRandom(MicroTCL_Expr* expr, const char* name, MicroTCL_Value* args, int count, MicroTCL_Value* out) {
+    int arguments = (name[0] == 's') ? 1 : 0;
+    if (count != arguments) {
+        return MicroTCL_ExprFail(expr, "%s arguments for math function \"%s\"", (count < arguments) ? "not enough" : "too many", name);
+    }
+    if (arguments == 1) {
+        if (args[0].type != MICROTCL_VALUE_INT) {
+            char buffer[32];
+            return MicroTCL_ExprFail(expr, "expected integer but got \"%s\"", MicroTCL_ValueString(&args[0], buffer, sizeof(buffer)));
+        }
+        MICROTCL_SRAND(expr->tcl, args[0].i);
+    }
+    MicroTCL_ValueFloat(out, MICROTCL_RAND(expr->tcl));
+    return 1;
+}
+#endif
+
 static int MicroTCL_ExprFunction(MicroTCL_Expr* expr, const char* name, MicroTCL_Value* args, int count, MicroTCL_Value* out) {
     MicroTCL_ValueInt(out, 0);
     if (!expr->evaluate) {
@@ -3538,6 +3652,11 @@ static int MicroTCL_ExprFunction(MicroTCL_Expr* expr, const char* name, MicroTCL
 #endif
     int known = MicroTCL_StrEqual(name, "bool") || MicroTCL_StrEqual(name, "abs") || MicroTCL_StrEqual(name, "int") ||
         MicroTCL_StrEqual(name, "round") || MicroTCL_StrEqual(name, "min") || MicroTCL_StrEqual(name, "max");
+#ifndef MICROTCL_NO_RAND
+    if (MicroTCL_StrEqual(name, "rand") || MicroTCL_StrEqual(name, "srand")) {
+        return MicroTCL_ExprRandom(expr, name, args, count, out);
+    }
+#endif
 #ifndef MICROTCL_NO_FLOAT
     known = known || MicroTCL_StrEqual(name, "double");
 #endif
@@ -6168,6 +6287,9 @@ MICROTCL_API TCL* TCL_Init(void) {
     tcl->frame = &tcl->global;
     tcl->result.tcl = tcl;
     tcl->depthLimit = MICROTCL_MAX_DEPTH;
+#ifdef MICROTCL_BUILTIN_RAND
+    MicroTCL_SeedRandom(tcl, (int)(MICROTCL_SEED));
+#endif
     tcl->output = MicroTCL_DefaultOutput;
     tcl->errorOutput = MicroTCL_DefaultErrorOutput;
 #ifndef MICROTCL_NO_STDIO
