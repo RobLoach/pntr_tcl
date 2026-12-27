@@ -43,7 +43,15 @@ if (PNTR_TCL_BUILD_CLI)
     # A size too big for an int fails, rather than wrapping around.
     add_test(NAME pntr_tcl_cli_size_overflow COMMAND pntr_tcl_cli --size=4294967297x10)
     set_tests_properties(pntr_tcl_cli_size_overflow PROPERTIES PASS_REGULAR_EXPRESSION "--size must be like 200x100")
+
+    # A mistyped option fails, rather than being ignored.
+    add_test(NAME pntr_tcl_cli_unknown_option COMMAND pntr_tcl_cli --sizee=20x10)
+    set_tests_properties(pntr_tcl_cli_unknown_option PROPERTIES PASS_REGULAR_EXPRESSION "unknown option \"--sizee=20x10\"")
     if (UNIX)
+        # exit stops there, with its code, and without one doesn't hide an earlier failure.
+        add_test(NAME pntr_tcl_cli_exit COMMAND sh -c "printf 'catch {exit 3}\\nputs no\\n' | $<TARGET_FILE:pntr_tcl_cli>; echo \"exit $?\"; printf 'nope\\nexit\\n' | $<TARGET_FILE:pntr_tcl_cli>; echo \"exit $?\"")
+        set_tests_properties(pntr_tcl_cli_exit PROPERTIES PASS_REGULAR_EXPRESSION "^exit 3\nerror: stdin:1: invalid command name \"nope\"\nexit 1\n$")
+
         # Each command from stdin replies with a line, its result or its error, without stopping.
         add_test(NAME pntr_tcl_cli_stdin COMMAND sh -c "printf 'clear red\\nputs [size]\\nassert pixel 0 0 white\\nproc twice {n} {\\n    expr {$n * 2}\\n}\\ntwice 21\\n' | $<TARGET_FILE:pntr_tcl_cli>")
         set_tests_properties(pntr_tcl_cli_stdin PROPERTIES PASS_REGULAR_EXPRESSION "^\n256 256\n\nerror: stdin:3: pixel 0 0 is #e62937ff, not white\n\n42\n$")

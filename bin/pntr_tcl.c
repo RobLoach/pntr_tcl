@@ -13,6 +13,9 @@
  * which is its result, or "error: stdin:3: ..." without stopping. One that's unfinished when the
  * input ends fails, like in a file. Either way, the exit code is 1 if anything failed.
  *
+ * Along with pntr_tcl's commands, exit ?code? stops there, without running any more files or
+ * commands, with an exit code from 0 to 255. Without one, it's 0, or 1 if anything failed before it.
+ *
  * The arguments after -- are the scripts' $argv, with $argc of them, like Tcl's tclsh, and $argv0
  * is the first file.
  *
@@ -33,11 +36,37 @@
 #include "../pntr_tcl.h"
 
 /**
+ * What the exit command did, in pntr_tcl::userData.
+ */
+typedef struct exit_state {
+    bool exited; /**< Whether a script called exit. */
+    int code; /**< The exit code it gave. */
+} exit_state;
+
+/**
+ * exit ?code?: Stops running scripts.
+ */
+static TCL_Result command_exit(TCL* tcl, int argc, const char* argv[], void* userdata) {
+    exit_state* state = (exit_state*)userdata;
+    int code = 0;
+    if (TCL_CheckArgs(tcl, argc, 0, 1, "exit ?code?") != TCL_OK || (argc > 1 && pntr_tcl_get_int(tcl, argv[1], &code) != TCL_OK)) {
+        return TCL_ERROR;
+    }
+    // The system only keeps the lowest 8 bits, so 256 would be a success.
+    if (code < 0 || code > 255) {
+        return TCL_Error(tcl, "exit code must be from 0 to 255");
+    }
+    state->exited = true;
+    state->code = code;
+    return TCL_Stop(tcl);
+}
+
+/**
  * Runs the commands from stdin, each once it's complete, replying to each with a line.
  *
  * @return False if any command failed.
  */
-static bool run_stdin(pntr_tcl* tcl) {
+static bool run_stdin(pntr_tcl* tcl, const exit_state* state) {
     bool succeeded = true;
     char line[4096];
     size_t length = 0;
@@ -50,7 +79,7 @@ static bool run_stdin(pntr_tcl* tcl) {
     int lines = 0;
     int start = 1;
     bool ended = false;
-    while (!ended) {
+    while (!ended && !state->exited) {
         // A command that's unfinished when the input ends still runs, to fail with what it's missing.
         ended = fgets(line, sizeof(line), stdin) == NULL;
         if (ended && length == 0) {
@@ -77,7 +106,7 @@ static bool run_stdin(pntr_tcl* tcl) {
         if (TCL_Eval(tcl->tcl, command) == TCL_OK) {
             printf("%s\n", TCL_GetResult(tcl->tcl));
         }
-        else {
+        else if (!state->exited) {
             succeeded = false;
             int errorLine = TCL_GetErrorLine(tcl->tcl);
             printf("error: stdin:%d: %s\n", start + ((errorLine > 0) ? errorLine - 1 : 0), TCL_GetResult(tcl->tcl));
@@ -130,6 +159,10 @@ int main(int argc, char* argv[]) {
             printf("pntr_tcl [--size=WIDTHxHEIGHT] [--update] [--limit=COMMANDS] [file.tcl ...] [-- arg ...]\n");
             return 0;
         }
+        else if (argv[i][0] == '-') {
+            fprintf(stderr, "pntr_tcl: unknown option \"%s\", see --help\n", argv[i]);
+            return 1;
+        }
         else {
             files++;
         }
@@ -144,6 +177,7 @@ int main(int argc, char* argv[]) {
     }
     tcl->update = update;
     TCL_SetCommandLimit(tcl->tcl, (int)limit);
+    exit_state state = {false, 0};
 
     // argv0, argv and argc, like Tcl's tclsh, with the arguments after --.
     const char* first = "pntr_tcl";
@@ -155,7 +189,8 @@ int main(int argc, char* argv[]) {
     }
     int count = (last < argc) ? argc - last - 1 : 0;
     char* args = TCL_MergeList(count, (const char* const*)argv + last + 1);
-    if (args == NULL) {
+    if (args == NULL || TCL_CreateCommand(tcl->tcl, "exit", command_exit, &state, NULL) != TCL_OK) {
+        TCL_Free(args);
         fprintf(stderr, "pntr_tcl: out of memory\n");
         pntr_unload_tcl(tcl);
         pntr_unload_image(image);
@@ -168,14 +203,14 @@ int main(int argc, char* argv[]) {
 
     bool succeeded = true;
     if (files > 0) {
-        for (int i = 1; i < last && succeeded; i++) {
+        for (int i = 1; i < last && succeeded && !state.exited; i++) {
             if (strncmp(argv[i], "--", 2) != 0) {
-                succeeded = pntr_tcl_eval_file(tcl, argv[i]);
+                succeeded = pntr_tcl_eval_file(tcl, argv[i]) || state.exited;
             }
         }
     }
     else {
-        succeeded = run_stdin(tcl);
+        succeeded = run_stdin(tcl, &state);
     }
 
     if (!succeeded && files > 0) {
@@ -184,5 +219,5 @@ int main(int argc, char* argv[]) {
     }
     pntr_unload_tcl(tcl);
     pntr_unload_image(image);
-    return succeeded ? 0 : 1;
+    return (state.code != 0) ? state.code : (succeeded ? 0 : 1);
 }
