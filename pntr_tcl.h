@@ -102,7 +102,7 @@
  * | `scale factor ?smooth?`, `scale width height ?smooth?` | Stretch the image by a factor, like `2` or `0.5`, or to a size. |
  * | `crop x y width height` | Cut the image down to an area within it. |
  * | `filter grayscale`, `filter invert`, `filter tint color`, `filter brightness amount`, `filter contrast amount`, `filter fade amount`, `filter replace color with` | Change the colors of the whole image. Amounts are from -1 to 1, where brightness brightens or darkens, contrast adds or takes away contrast, and fade makes it more or less transparent. |
- * | `screenshot file ?scale?` | Save the image, optionally scaled up. |
+ * | `screenshot file ?scale?` | Save the image as a `.png`, `.jpg` or `.bmp`, optionally scaled up. |
  * | `ascii ?columns?` | Get the image as ASCII art. |
  * | `assert expression ?message?` | Fail unless the expression is true. |
  * | `assert image file ?tolerance? ?diff?` | Fail unless the image matches the file, optionally saving a diff. |
@@ -1379,10 +1379,26 @@ static TCL_Result _pntr_tcl_filter_command(TCL* tcl, int argc, const char* argv[
     return TCL_OK;
 }
 
+/**
+ * Refuses to save an image with an extension like .gif, which pntr would save a PNG in. Without an
+ * extension, it's a PNG.
+ */
+static TCL_Result _pntr_tcl_check_image_type(TCL* tcl, const char* fileName) {
+    if (pntr_get_file_image_type(fileName) != PNTR_IMAGE_TYPE_UNKNOWN) {
+        return TCL_OK;
+    }
+    const char* extension = strrchr(fileName, '.');
+    if (extension == NULL || strchr(extension, '/') != NULL || strchr(extension, '\\') != NULL) {
+        return TCL_OK;
+    }
+    return TCL_Error(tcl, "can't save \"%s\", use .png, .jpg or .bmp", fileName);
+}
+
 static TCL_Result _pntr_tcl_screenshot(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
     int scale = 1;
-    if (TCL_CheckArgs(tcl, argc, 1, 2, "screenshot file ?scale?") != TCL_OK || (argc > 2 && pntr_tcl_get_int(tcl, argv[2], &scale) != TCL_OK)) {
+    if (TCL_CheckArgs(tcl, argc, 1, 2, "screenshot file ?scale?") != TCL_OK || (argc > 2 && pntr_tcl_get_int(tcl, argv[2], &scale) != TCL_OK) ||
+        _pntr_tcl_check_image_type(tcl, argv[1]) != TCL_OK) {
         return TCL_ERROR;
     }
     if (scale <= 0) {
@@ -1550,7 +1566,8 @@ static TCL_Result _pntr_tcl_compare_image(TCL* tcl, pntr_tcl* state, const char*
  */
 static TCL_Result _pntr_tcl_assert_image(TCL* tcl, int argc, const char* argv[], pntr_tcl* state) {
     int tolerance = 0;
-    if (TCL_CheckArgs(tcl, argc, 2, 4, "assert image file ?tolerance? ?diff?") != TCL_OK || (argc > 3 && _pntr_tcl_tolerance(tcl, argv[3], &tolerance) != TCL_OK)) {
+    if (TCL_CheckArgs(tcl, argc, 2, 4, "assert image file ?tolerance? ?diff?") != TCL_OK || (argc > 3 && _pntr_tcl_tolerance(tcl, argv[3], &tolerance) != TCL_OK) ||
+        (state->update && _pntr_tcl_check_image_type(tcl, argv[2]) != TCL_OK) || (argc > 4 && _pntr_tcl_check_image_type(tcl, argv[4]) != TCL_OK)) {
         return TCL_ERROR;
     }
     char* fileName = _pntr_tcl_path(state, argv[2]);

@@ -603,6 +603,11 @@ MODULE(pntr_tcl, {
         EQUALS(scaled->width, 64);
         pntr_unload_image(scaled);
 
+        // An extension that can't be saved is refused, rather than saving a PNG in it.
+        EQUALS(pntr_tcl_eval(tcl, "screenshot pntr_tcl_test.gif"), false);
+        STREQUALS(pntr_tcl_error(tcl), "can't save \"pntr_tcl_test.gif\", use .png, .jpg or .bmp");
+        EQUALS(pntr_tcl_eval(tcl, "assert image pntr_tcl_test.png 0 pntr_tcl_test_diff.gif"), false);
+
         // Two pixels differ, and the diff shows them.
         EQUALS(pntr_tcl_eval(tcl, "pixel 0 0 blue; pixel 1 0 white; assert image pntr_tcl_test.png 0 pntr_tcl_test_diff.png"), false);
         STREQUALS(pntr_tcl_error(tcl), "2 pixels differ from \"pntr_tcl_test.png\"");

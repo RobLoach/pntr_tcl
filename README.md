@@ -97,7 +97,7 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 | `scale factor ?smooth?`, `scale width height ?smooth?` | Stretch the image by a factor, like `2` or `0.5`, or to a size. |
 | `crop x y width height` | Cut the image down to an area within it. |
 | `filter grayscale`, `filter invert`, `filter tint color`, `filter brightness amount`, `filter contrast amount`, `filter fade amount`, `filter replace color with` | Change the colors of the whole image. Amounts are from -1 to 1, where brightness brightens or darkens, contrast adds or takes away contrast, and fade makes it more or less transparent. |
-| `screenshot file ?scale?` | Save the image, optionally scaled up. |
+| `screenshot file ?scale?` | Save the image as a `.png`, `.jpg` or `.bmp`, optionally scaled up. |
 | `ascii ?columns?` | Get the image as ASCII art. |
 | `assert expression ?message?` | Fail unless the expression is true. |
 | `assert image file ?tolerance? ?diff?` | Fail unless the image matches the file, optionally saving a diff. |
