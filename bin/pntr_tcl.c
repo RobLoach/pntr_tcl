@@ -85,7 +85,6 @@ static bool run_stdin(pntr_tcl* tcl, const exit_state* state) {
         if (ended && length == 0) {
             break;
         }
-        lines++;
         size_t lineLength = ended ? 0 : strlen(line);
         if (length + lineLength + 1 > capacity) {
             capacity = (length + lineLength + 1) * 2;
@@ -99,17 +98,36 @@ static bool run_stdin(pntr_tcl* tcl, const exit_state* state) {
         memcpy(command + length, line, lineLength);
         length += lineLength;
         command[length] = '\0';
+
+        // A line longer than the buffer comes in pieces, so it's only counted, and run, once it ends.
+        if (lineLength == sizeof(line) - 1 && line[lineLength - 1] != '\n') {
+            continue;
+        }
+        lines++;
         if (!ended && !pntr_tcl_is_complete(command)) {
             continue;
         }
 
-        if (TCL_Eval(tcl->tcl, command) == TCL_OK) {
+        // Each command is named by the line it starts on, so an error says where it is in stdin, even
+        // from a procedure defined by an earlier command. One in a sourced file says where it is in that.
+        char name[32];
+        snprintf(name, sizeof(name), "stdin:%d", start);
+        if (TCL_EvalNamed(tcl->tcl, command, name) == TCL_OK) {
             printf("%s\n", TCL_GetResult(tcl->tcl));
         }
         else if (!state->exited) {
             succeeded = false;
             int errorLine = TCL_GetErrorLine(tcl->tcl);
-            printf("error: stdin:%d: %s\n", start + ((errorLine > 0) ? errorLine - 1 : 0), TCL_GetResult(tcl->tcl));
+            const char* errorName = TCL_GetErrorName(tcl->tcl);
+            if (errorLine <= 0 || errorName[0] == '\0') {
+                printf("error: stdin:%d: %s\n", start, TCL_GetResult(tcl->tcl));
+            }
+            else if (strncmp(errorName, "stdin:", 6) == 0) {
+                printf("error: stdin:%ld: %s\n", strtol(errorName + 6, NULL, 10) + errorLine - 1, TCL_GetResult(tcl->tcl));
+            }
+            else {
+                printf("error: %s:%d: %s\n", errorName, errorLine, TCL_GetResult(tcl->tcl));
+            }
         }
         fflush(stdout);
         length = 0;
@@ -205,7 +223,7 @@ int main(int argc, char* argv[]) {
     if (files > 0) {
         for (int i = 1; i < last && succeeded && !state.exited; i++) {
             if (strncmp(argv[i], "--", 2) != 0) {
-                succeeded = pntr_tcl_eval_file(tcl, argv[i]) || state.exited;
+                succeeded = pntr_tcl_eval_file(tcl, argv[i]);
             }
         }
     }
