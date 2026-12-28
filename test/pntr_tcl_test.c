@@ -784,6 +784,11 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "clip none; clear white; clip 1 1 2 2; filter invert; assert pixel 0 0 white; assert pixel 1 1 black"), true);
         EQUALS(pntr_tcl_eval(tcl, "filter replace black red; filter tint blue; assert pixel 0 0 white; flip; assert pixel 1 1 white; assert {[pixel 14 1] ne [pixel 0 0]}"), true);
         EQUALS(pntr_tcl_eval(tcl, "clip all"), false);
+
+        // Images, text and thick lines stay inside too.
+        EQUALS(pntr_tcl_eval(tcl, "clip none; size 8 8; clear red; screenshot pntr_tcl_test_clip.png; clear black; clip 2 2 4 4"), true);
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_clip.png 0 0; assert pixel 2 2 red; assert pixel 5 5 red; assert pixel 1 2 black; assert pixel 6 5 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "line 0 4 8 4 white 7; text 0 0 white WW; assert pixel 1 4 black; assert pixel 6 4 black; assert pixel 4 1 black; assert pixel 4 6 black; assert pixel 4 4 white"), true);
         test_unload(tcl);
     });
 
