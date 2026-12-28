@@ -766,7 +766,23 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "clip 1 1 2"), false);
         STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"clip ?x y width height?, or clip none\"");
         EQUALS(pntr_tcl_eval(tcl, "clip 0 0 -1 2"), false);
-        STREQUALS(pntr_tcl_error(tcl), "width and height can't be negative");
+        STREQUALS(pntr_tcl_error(tcl), "width and height must be positive");
+        EQUALS(pntr_tcl_eval(tcl, "clip 0 0 2 0"), false);
+        STREQUALS(pntr_tcl_error(tcl), "width and height must be positive");
+
+        // One that's outside fails, keeping the clip from before.
+        EQUALS(pntr_tcl_eval(tcl, "size 16 8; clip 1 1 2 2; clip 16 0 4 4"), false);
+        STREQUALS(pntr_tcl_error(tcl), "16 0 4 4 is outside of the 16x8 image");
+        EQUALS(pntr_tcl_eval(tcl, "clip 0 -4 4 4"), false);
+        STREQUALS(pntr_tcl_error(tcl), "0 -4 4 4 is outside of the 16x8 image");
+        EQUALS(pntr_tcl_eval(tcl, "clip"), true);
+        STREQUALS(pntr_tcl_error(tcl), "1 1 2 2");
+        EQUALS(pntr_tcl_eval(tcl, "clip 15 7 10 10"), true);
+        STREQUALS(pntr_tcl_error(tcl), "15 7 1 1");
+
+        // filter stays inside the clip, while flip doesn't.
+        EQUALS(pntr_tcl_eval(tcl, "clip none; clear white; clip 1 1 2 2; filter invert; assert pixel 0 0 white; assert pixel 1 1 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "filter replace black red; filter tint blue; assert pixel 0 0 white; flip; assert pixel 1 1 white; assert {[pixel 14 1] ne [pixel 0 0]}"), true);
         EQUALS(pntr_tcl_eval(tcl, "clip all"), false);
         test_unload(tcl);
     });
