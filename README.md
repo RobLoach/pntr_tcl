@@ -47,6 +47,7 @@ pntr_unload_tcl(tcl);
 | `bool pntr_tcl_eval(pntr_tcl* tcl, const char* script)` | Run a script. |
 | `bool pntr_tcl_eval_named(pntr_tcl* tcl, const char* script, const char* fileName)` | Run a script as if it were the file, so errors say where they are in it. |
 | `bool pntr_tcl_eval_file(pntr_tcl* tcl, const char* fileName)` | Run a script file. Files that it uses are relative to it. |
+| `bool pntr_tcl_call(pntr_tcl* tcl, int argc, const char* argv[])` | Call a command or procedure with its words already split, like a script's own callbacks. |
 | `bool pntr_tcl_eval_stdin(pntr_tcl* tcl)` | Run commands from stdin, each once it's complete, replying to each with a line. |
 | `bool pntr_tcl_set_args(pntr_tcl* tcl, const char* argv0, int argc, const char* const* argv)` | Set the scripts' `$argv0`, `$argv` and `$argc`. |
 | `const char* pntr_tcl_error(pntr_tcl* tcl)` | Get the last error, with where it is. |
@@ -54,6 +55,7 @@ pntr_unload_tcl(tcl);
 | `TCL_Result pntr_tcl_get_color(TCL* tcl, const char* text, pntr_color* color)` | Parse a color, like `red` or `#ff0000`, in your own command. |
 | `TCL_Result pntr_tcl_get_int(TCL* tcl, const char* text, int* value)` | Parse a whole number in your own command. |
 | `char* pntr_tcl_path(pntr_tcl* tcl, const char* fileName)` | Get the path of a file given to your own command, relative to the script. Unload it with `pntr_unload_memory()`. |
+| `bool pntr_tcl_has_extension(const char* fileName, const char* extension)` | Whether a file name ends with an extension, like `.png`, ignoring case. |
 | `bool pntr_tcl_is_complete(const char* script)` | Whether a script is complete, with its braces, brackets and quotes closed, to read one a line at a time. |
 
 Add your own commands to `pntr_tcl::tcl` with MicroTCL's `TCL_CreateCommand()`, keeping their data in `pntr_tcl::userData`. The commands that change the image's size, `size`, `rotate`, `scale` and `crop`, change it in place, so `pntr_tcl::image` stays the same pointer, and then call `pntr_tcl::resized` when it's set. Change `pntr_tcl::image` to draw on another image, `pntr_tcl::font` to change the font of `text`, and set `pntr_tcl::update` to have `assert image` update reference images.
