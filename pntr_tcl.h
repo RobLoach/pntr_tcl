@@ -94,7 +94,7 @@
  * | `gradient x y width height topLeft topRight bottomLeft bottomRight` | Draw a rectangle blending between its corner colors. |
  * | `text x y color text` | Draw text with pntr_tcl::font, or the default font. |
  * | `textsize text` | Get how big text is when drawn, as "width height". |
- * | `font file ?size?`, `font file characters`, `font default` | Use a TTF font, a BMFont image with its characters, or the default font. |
+ * | `font file ?size?`, `font file characters`, `font file width height characters`, `font default` | Use a TTF font, a BMFont image with its characters, a TTY font image with its characters in a grid of the width and height, or the default font. |
  * | `image file x y ?options?` | Draw an image file. Options change it first, in order: `-rect x y width height` cuts out an area, `-flip direction` mirrors it like `flip`, `-scale factor` and `-rotate degrees` stretch and turn it like `scale` and `rotate`, and `-tint color` tints it, with the last one when there's more than one. `-smooth` blends the pixels when scaling and rotating. |
  * | `image load file ?options?` | Load an image file to draw more than once, and get a name for it, like `image1`. Takes the same options as `image`, applied once. |
  * | `image name x y ?options?` | Draw a loaded image. |
@@ -1237,37 +1237,34 @@ PNTR_API bool pntr_tcl_has_extension(const char* fileName, const char* extension
 
 static TCL_Result _pntr_tcl_font(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
-    if (TCL_CheckArgs(tcl, argc, 1, 2, "font file ?size?, font file characters, or font default") != TCL_OK) {
-        return TCL_ERROR;
+    bool isDefault = argc > 1 && PNTR_TCL_STRCMP(argv[1], "default") == 0;
+    bool ttf = argc > 1 && pntr_tcl_has_extension(argv[1], ".ttf");
+    bool tty = argc == 5 && !ttf;
+    if (isDefault ? argc != 2 : ttf ? argc > 3 : (argc != 3 && !tty)) {
+        return TCL_WrongArgs(tcl, "font file ?size?, font file characters, font file width height characters, or font default");
     }
+
     pntr_font* font = NULL;
-    if (PNTR_TCL_STRCMP(argv[1], "default") == 0 && argc > 2) {
-        return TCL_WrongArgs(tcl, "font file ?size?, font file characters, or font default");
-    }
-    if (PNTR_TCL_STRCMP(argv[1], "default") != 0) {
-        bool ttf = pntr_tcl_has_extension(argv[1], ".ttf");
-        int size = 16;
-        if (ttf && argc > 2 && pntr_tcl_get_int(tcl, argv[2], &size) != TCL_OK) {
+    if (!isDefault) {
+        // The size of a TTF font, or the width and height of a TTY font's characters.
+        int size[2] = {16, 16};
+        if ((tty || (ttf && argc > 2)) && _pntr_tcl_ints(tcl, argv, 2, tty ? 2 : 1, size) != TCL_OK) {
             return TCL_ERROR;
         }
-        if (ttf && (size < 1 || size > PNTR_TCL_MAX_FONT_SIZE)) {
+        if (ttf && (size[0] < 1 || size[0] > PNTR_TCL_MAX_FONT_SIZE)) {
             return TCL_Error(tcl, "font size must be from 1 to %d", PNTR_TCL_MAX_FONT_SIZE);
-        }
-
-        // A BMFont image is followed by the characters it has.
-        if (!ttf && argc < 3) {
-            return TCL_WrongArgs(tcl, "font file characters");
         }
         char* path = pntr_tcl_path(state, argv[1]);
         if (path == NULL) {
             return TCL_Error(tcl, "out of memory");
         }
-        font = ttf ? pntr_load_font_ttf(path, size) : pntr_load_font_bmf(path, argv[2]);
+        font = ttf ? pntr_load_font_ttf(path, size[0]) : tty ? pntr_load_font_tty(path, size[0], size[1], argv[4]) : pntr_load_font_bmf(path, argv[2]);
         if (font == NULL) {
-            // Without PNTR_ENABLE_TTF, TTF fonts never load, so say why.
-            const char* reason = "";
+            // Say when the image loaded, but doesn't have the characters, or that TTF fonts never load
+            // without PNTR_ENABLE_TTF.
+            const char* reason = (pntr_get_error_code() == PNTR_ERROR_INVALID_ARGS && !ttf) ? ", which doesn't fit the characters" : "";
 #ifndef PNTR_ENABLE_TTF
-            reason = ttf ? ", which needs PNTR_ENABLE_TTF" : "";
+            reason = ttf ? ", which needs PNTR_ENABLE_TTF" : reason;
 #endif
             TCL_Error(tcl, "couldn't load \"%s\"%s", path, reason);
             pntr_unload_memory(path);
