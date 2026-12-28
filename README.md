@@ -91,6 +91,9 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 | `textsize text` | Get how big text is when drawn, as "width height". |
 | `font file ?size?`, `font file characters`, `font default` | Use a TTF font, a BMFont image with its characters, or the default font. |
 | `image file x y ?options?` | Draw an image file. Options change it first, in order: `-rect x y width height` cuts out an area, `-flip direction` mirrors it like `flip`, `-scale factor` and `-rotate degrees` stretch and turn it like `scale` and `rotate`, and `-tint color` tints it. `-smooth` blends the pixels when scaling and rotating. |
+| `image load file ?options?` | Load an image file to draw more than once, and get a name for it, like `image1`. Takes the same options as `image`, applied once. |
+| `image name x y ?options?` | Draw a loaded image. |
+| `image unload name` | Unload a loaded image, which otherwise happens with the interpreter. |
 | `size ?width height ?color??` | Get the image's size as "width height", or resize the canvas, keeping the image at the top left. |
 | `flip ?direction?` | Mirror the image, `horizontal` by default, `vertical` or `both`. |
 | `rotate degrees ?smooth?` | Rotate the image clockwise, growing the canvas to fit it with blank corners, or swapping its width and height for a quarter turn. |
@@ -110,11 +113,22 @@ Files that `image`, `font`, `screenshot` and `assert image` use are relative to 
 
 Commands that take any number of points, like `polyline` and `spline`, also take them as lists, like `spline red $points`.
 
+Keep a loaded image's name in a variable, then draw it as many times as you like, without loading it each time:
+
+```tcl
+set ship [image load ship.png -scale 2]
+for {set x 0} {$x < 200} {incr x 40} {
+    image $ship $x 10
+}
+```
+
+A file that's named like a loaded image, or `load` or `unload`, needs its directory, like `./load`.
+
 `rotate` and `scale` keep pixels sharp, for pixel art, unless they're `smooth`.
 
 Colors are names like `red`, in any case, or hex like `#ff0000`, `#ff000080`, `#f00` and `#f008`. The names are pntr's: black, white, raywhite, gray, lightgray, darkgray, red, maroon, orange, yellow, gold, green, lime, darkgreen, skyblue, blue, darkblue, purple, violet, darkpurple, pink, magenta, beige, brown, darkbrown and blank. The tolerance is how far each color channel may be from the expected one, from 0 to 255. With `pntr_tcl::update` set, `assert image` saves the image to the file rather than comparing with it, which updates reference images.
 
-Numbers are from -1000000 to 1000000, which is far beyond any image, while keeping drawing fast. Thicknesses are from 1 to 64, ellipse radii and rounded corners are from 0 to 30000, and font sizes are from 1 to 256. Define `PNTR_TCL_MAX_INT`, `PNTR_TCL_MAX_THICKNESS`, `PNTR_TCL_MAX_ELLIPSE` or `PNTR_TCL_MAX_FONT_SIZE` to change them.
+Numbers are from -1000000 to 1000000, which is far beyond any image, while keeping drawing fast. Thicknesses are from 1 to 64, ellipse radii and rounded corners are from 0 to 30000, font sizes are from 1 to 256, and up to 256 images can be loaded at once. Define `PNTR_TCL_MAX_INT`, `PNTR_TCL_MAX_THICKNESS`, `PNTR_TCL_MAX_ELLIPSE`, `PNTR_TCL_MAX_FONT_SIZE` or `PNTR_TCL_MAX_IMAGES` to change them.
 
 ## pntr_tcl
 

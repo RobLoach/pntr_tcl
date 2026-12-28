@@ -2,6 +2,7 @@
 #define UNIT_STATIC
 #include "unit.h"
 
+#include <stdio.h> // remove()
 #include <stdlib.h> // malloc()
 
 // Count what pntr allocates, which includes MicroTCL's memory, through pntr_load_memory().
@@ -450,6 +451,50 @@ MODULE(pntr_tcl, {
         STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1000000");
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -tint nope"), false);
         STREQUALS(pntr_tcl_error(tcl), "expected a color like red or #ff0000 but got \"nope\"");
+        test_unload(tcl);
+    });
+
+    IT("image load, image unload", {
+        pntr_tcl* tcl = test_tcl();
+        EQUALS(pntr_tcl_eval(tcl, "size 4 2; clear black; pixel 0 0 red; pixel 1 0 blue; pixel 2 0 white; screenshot pntr_tcl_test_load.png; size 32 16; clear black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "set all [image load pntr_tcl_test_load.png]"), true);
+        STREQUALS(pntr_tcl_error(tcl), "image1");
+        EQUALS(pntr_tcl_eval(tcl, "set part [image load pntr_tcl_test_load.png -rect 1 0 2 1 -scale 2 -tint blue]"), true);
+        STREQUALS(pntr_tcl_error(tcl), "image2");
+
+        // Once loaded, they draw without the file, with the options from when they were loaded.
+        EQUALS(remove("pntr_tcl_test_load.png"), 0);
+        EQUALS(pntr_tcl_eval(tcl, "image $all 0 0; image $part 0 4; assert pixel 0 0 red; assert pixel 2 0 white; assert pixel 2 5 blue; assert pixel 3 4 blue; assert pixel 4 4 black"), true);
+
+        // Options when drawing change a copy, leaving the loaded image as it was.
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image $all 0 0 -flip horizontal; assert pixel 3 0 red; image $all 0 0 -rect 0 0 2 1 -flip horizontal; assert pixel 1 0 red"), true);
+        EQUALS(pntr_tcl_eval(tcl, "image $all 0 0 -scale 2; image $all 0 0 -rotate 90 -flip both; image $all 0 0 -tint blue"), true);
+        EQUALS(pntr_tcl_eval(tcl, "image $all 0 0 -flip both -spin 2"), false);
+        EQUALS(pntr_tcl_eval(tcl, "image $all 0 0 -rect 2 0 4 2"), false);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image $all 0 0; assert pixel 0 0 red; assert pixel 1 0 blue; assert pixel 2 0 white; assert pixel 3 0 black"), true);
+
+        // An unloaded name isn't used again.
+        EQUALS(pntr_tcl_eval(tcl, "screenshot pntr_tcl_test_load.png; image unload $all; image load pntr_tcl_test_load.png"), true);
+        STREQUALS(pntr_tcl_error(tcl), "image3");
+        EQUALS(pntr_tcl_eval(tcl, "image $all 0 0"), false);
+        STREQUALS(pntr_tcl_error(tcl), "couldn't load \"image1\"");
+        EQUALS(pntr_tcl_eval(tcl, "image unload $all"), false);
+        STREQUALS(pntr_tcl_error(tcl), "no loaded image \"image1\"");
+        EQUALS(pntr_tcl_eval(tcl, "image unload image99999999999999999999"), false);
+        EQUALS(pntr_tcl_eval(tcl, "image unload image02"), false);
+        EQUALS(pntr_tcl_eval(tcl, "image unload image2x"), false);
+
+        EQUALS(pntr_tcl_eval(tcl, "image load pntr_tcl_test_missing.png"), false);
+        STREQUALS(pntr_tcl_error(tcl), "couldn't load \"pntr_tcl_test_missing.png\"");
+        EQUALS(pntr_tcl_eval(tcl, "image load pntr_tcl_test_load.png -spin 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "unknown option \"-spin\", use -rect, -flip, -scale, -rotate, -tint or -smooth");
+        EQUALS(pntr_tcl_eval(tcl, "image load"), false);
+        EQUALS(pntr_tcl_eval(tcl, "image unload"), false);
+
+        // Loading in a loop fails, rather than running out of memory, and unloading makes room.
+        EQUALS(pntr_tcl_eval(tcl, "while 1 {set last [image load pntr_tcl_test_load.png]}"), false);
+        STREQUALS(pntr_tcl_error(tcl), "can only load 256 images, use image unload");
+        EQUALS(pntr_tcl_eval(tcl, "image $last 0 0; image unload $last; image load pntr_tcl_test_load.png"), true);
         test_unload(tcl);
     });
 
