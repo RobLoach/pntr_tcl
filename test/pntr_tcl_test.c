@@ -1098,7 +1098,11 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "rotate -1 smooth"), false);
         STREQUALS(pntr_tcl_error(tcl), "the size must be from 1x1 to 1024x1024, not 1042x1042");
 
-        // The options of image have the same limit.
+        // A scaled screenshot and the options of image have the same limit.
+        EQUALS(pntr_tcl_eval(tcl, "screenshot pntr_tcl_test_big.png 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1024");
+        EQUALS(pntr_tcl_eval(tcl, "screenshot pntr_tcl_test_big.png 1000000"), false);
+        STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1024");
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_wide.png 0 0 -scale 1.1"), false);
         STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1024");
         EQUALS(pntr_tcl_eval(tcl, "image load pntr_tcl_test_wide.png -rotate 5.6"), false);
@@ -1112,6 +1116,8 @@ MODULE(pntr_tcl, {
         STREQUALS(pntr_tcl_error(tcl), "1024 512");
         EQUALS(pntr_tcl_eval(tcl, "size 600 600; rotate 45; size"), true);
         STREQUALS(pntr_tcl_error(tcl), "849 849");
+        EQUALS(pntr_tcl_eval(tcl, "size 512 100; screenshot pntr_tcl_test_big.png 2; image size [image load pntr_tcl_test_big.png]"), true);
+        STREQUALS(pntr_tcl_error(tcl), "1024 200");
         EQUALS(pntr_tcl_eval(tcl, "scale 1024 1024; size"), true);
         STREQUALS(pntr_tcl_error(tcl), "1024 1024");
         test_unload(tcl);
