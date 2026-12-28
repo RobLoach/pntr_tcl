@@ -167,6 +167,8 @@
  *   stdin, or nowhere with PNTR_NO_STDIO.
  * - PNTR_TCL_REPLY(tcl, text, length): Where pntr_tcl_eval_stdin() writes its replies. Defaults to
  *   stdout, or nowhere with PNTR_NO_STDIO.
+ * - PNTR_TCL_STRCMP(a, b), PNTR_TCL_STRNCMP(a, b, size): Compare strings. Default to strcmp() and
+ *   strncmp(). Other string and memory functions are pntr's, like PNTR_MEMCPY and PNTR_STRSIZE.
  * - MicroTCL's switches, like MICROTCL_NO_FORMAT or MICROTCL_NO_MATH, leave out Tcl commands that
  *   aren't needed, for a smaller build.
  *
@@ -423,7 +425,21 @@ PNTR_API bool pntr_tcl_is_complete(const char* script);
     #include PNTR_TCL_MICROTCL_H
 #endif
 
-#include <string.h> // strcmp(), strlen(), memcpy()
+#ifndef PNTR_TCL_STRCMP
+    #include <string.h> // strcmp()
+    /**
+     * Compares two strings, like strcmp().
+     */
+    #define PNTR_TCL_STRCMP(a, b) strcmp((a), (b))
+#endif
+
+#ifndef PNTR_TCL_STRNCMP
+    #include <string.h> // strncmp()
+    /**
+     * Compares the start of two strings, like strncmp().
+     */
+    #define PNTR_TCL_STRNCMP(a, b, size) strncmp((a), (b), (size))
+#endif
 
 #ifndef PNTR_TCL_PUTS
     #ifdef PNTR_NO_STDIO
@@ -474,8 +490,6 @@ PNTR_API bool pntr_tcl_is_complete(const char* script);
         #define PNTR_TCL_REPLY(tcl, text, length) ((void)(tcl), fwrite((text), 1, (length), stdout), fflush(stdout))
     #endif
 #endif
-
-#define PNTR_TCL_PI 3.14159265f
 
 /**
  * The most points a polygon can have, and one more than the most segments an arc is drawn with.
@@ -544,7 +558,7 @@ static bool _pntr_tcl_equals_nocase(const char* a, const char* b) {
 PNTR_API TCL_Result pntr_tcl_get_color(TCL* tcl, const char* text, pntr_color* color) {
     // Hex, like #ff0000 or #ff000080, or short, like #f00 or #f008.
     if (text[0] == '#') {
-        size_t length = strlen(text + 1);
+        size_t length = PNTR_STRSIZE(text + 1) - 1;
         unsigned char channels[4] = {0, 0, 0, 255};
         bool valid = length == 3 || length == 4 || length == 6 || length == 8;
         size_t digits = (length <= 4) ? 1 : 2;
@@ -858,7 +872,7 @@ static TCL_Result _pntr_tcl_curve(TCL* tcl, int argc, const char* argv[], void* 
         length += (dx < 0.0 ? -dx : dx) + (dy < 0.0 ? -dy : dy);
     }
     double segments = length / 4.0;
-    int count = (segments < 1.0) ? 1 : (segments > (double)(PNTR_TCL_MAX_POINTS - 1)) ? PNTR_TCL_MAX_POINTS - 1 : (int)segments;
+    int count = (int)PNTR_MIN(PNTR_MAX(segments, 1.0), (double)(PNTR_TCL_MAX_POINTS - 1));
 
     pntr_vector points[4];
     for (int i = 0; i < 4; i++) {
@@ -941,11 +955,11 @@ static int _pntr_tcl_spline_segments(const pntr_vector* points, int count) {
         double dx = (double)next.x - (double)points[i].x;
         double dy = (double)next.y - (double)points[i].y;
         double length = (dx < 0.0 ? -dx : dx) + (dy < 0.0 ? -dy : dy);
-        longest = (length > longest) ? length : longest;
+        longest = PNTR_MAX(length, longest);
     }
     int most = 8 * PNTR_TCL_MAX_POINTS / count;
     double segments = longest / 4.0;
-    return (segments < 1.0) ? 1 : (segments > (double)most) ? most : (int)segments;
+    return (int)PNTR_MIN(PNTR_MAX(segments, 1.0), (double)most);
 }
 
 /**
@@ -1054,7 +1068,7 @@ static TCL_Result _pntr_tcl_arc_args(TCL* tcl, int argc, const char* argv[], boo
     *end = (*end - *start > 360.0f) ? *start + 360.0f : (*start - *end > 360.0f) ? *start - 360.0f : *end;
 
     float sweep = (*end > *start) ? *end - *start : *start - *end;
-    float halfLength = *radius * sweep * PNTR_TCL_PI / 180.0f / 2.0f;
+    float halfLength = *radius * sweep * PNTR_DEG2RAD / 2.0f;
     *segments = (halfLength < (float)(PNTR_TCL_MAX_POINTS - 2)) ? (int)halfLength + 1 : PNTR_TCL_MAX_POINTS - 1;
     return TCL_OK;
 }
@@ -1155,13 +1169,13 @@ PNTR_API char* pntr_tcl_path(pntr_tcl* tcl, const char* fileName) {
             }
         }
     }
-    size_t length = strlen(fileName);
-    char* path = (char*)pntr_load_memory(directory + length + 1);
+    size_t size = PNTR_STRSIZE(fileName);
+    char* path = (char*)pntr_load_memory(directory + size);
     if (path != NULL) {
         if (directory > 0) {
-            memcpy(path, tcl->fileName, directory);
+            PNTR_MEMCPY(path, tcl->fileName, directory);
         }
-        memcpy(path + directory, fileName, length + 1);
+        PNTR_MEMCPY(path + directory, fileName, size);
     }
     return path;
 }
@@ -1170,8 +1184,8 @@ PNTR_API char* pntr_tcl_path(pntr_tcl* tcl, const char* fileName) {
  * Whether the file name ends with the extension, ignoring case.
  */
 static bool _pntr_tcl_has_extension(const char* fileName, const char* extension) {
-    size_t length = strlen(fileName);
-    size_t extensionLength = strlen(extension);
+    size_t length = PNTR_STRSIZE(fileName) - 1;
+    size_t extensionLength = PNTR_STRSIZE(extension) - 1;
     if (length < extensionLength) {
         return false;
     }
@@ -1193,10 +1207,10 @@ static TCL_Result _pntr_tcl_font(TCL* tcl, int argc, const char* argv[], void* u
         return TCL_ERROR;
     }
     pntr_font* font = NULL;
-    if (strcmp(argv[1], "default") == 0 && argc > 2) {
+    if (PNTR_TCL_STRCMP(argv[1], "default") == 0 && argc > 2) {
         return TCL_WrongArgs(tcl, "font file ?size?, font file characters, or font default");
     }
-    if (strcmp(argv[1], "default") != 0) {
+    if (PNTR_TCL_STRCMP(argv[1], "default") != 0) {
         bool ttf = _pntr_tcl_has_extension(argv[1], ".ttf");
         int size = 16;
         if (ttf && argc > 2 && pntr_tcl_get_int(tcl, argv[2], &size) != TCL_OK) {
@@ -1246,9 +1260,9 @@ static pntr_filter _pntr_tcl_smooth_filter(pntr_image* image, int width, int hei
  * Parses which way to flip.
  */
 static TCL_Result _pntr_tcl_direction(TCL* tcl, const char* text, bool* horizontal, bool* vertical) {
-    bool both = strcmp(text, "both") == 0;
-    *horizontal = both || strcmp(text, "horizontal") == 0;
-    *vertical = both || strcmp(text, "vertical") == 0;
+    bool both = PNTR_TCL_STRCMP(text, "both") == 0;
+    *horizontal = both || PNTR_TCL_STRCMP(text, "horizontal") == 0;
+    *vertical = both || PNTR_TCL_STRCMP(text, "vertical") == 0;
     return (*horizontal || *vertical) ? TCL_OK : TCL_Error(tcl, "expected horizontal, vertical or both but got \"%s\"", text);
 }
 
@@ -1314,22 +1328,22 @@ static TCL_Result _pntr_tcl_transformed(TCL* tcl, pntr_image** image, pntr_image
  */
 static TCL_Result _pntr_tcl_image_option(TCL* tcl, int argc, const char* argv[], int* i, pntr_image** image, pntr_color* tint, bool smooth) {
     const char* option = argv[*i];
-    if (strcmp(option, "-rect") != 0 && strcmp(option, "-flip") != 0 && strcmp(option, "-scale") != 0 && strcmp(option, "-rotate") != 0 && strcmp(option, "-tint") != 0) {
+    if (PNTR_TCL_STRCMP(option, "-rect") != 0 && PNTR_TCL_STRCMP(option, "-flip") != 0 && PNTR_TCL_STRCMP(option, "-scale") != 0 && PNTR_TCL_STRCMP(option, "-rotate") != 0 && PNTR_TCL_STRCMP(option, "-tint") != 0) {
         return TCL_Error(tcl, "unknown option \"%s\", use -rect, -flip, -scale, -rotate, -tint or -smooth", option);
     }
-    int needed = (strcmp(option, "-rect") == 0) ? 4 : 1;
+    int needed = (PNTR_TCL_STRCMP(option, "-rect") == 0) ? 4 : 1;
     if (*i + needed >= argc) {
         return TCL_Error(tcl, "%s needs %s", option, (needed == 4) ? "x y width height" : "a value");
     }
     const char** values = argv + *i + 1;
     *i += needed;
 
-    if (strcmp(option, "-rect") == 0) {
+    if (PNTR_TCL_STRCMP(option, "-rect") == 0) {
         int v[4];
         return (_pntr_tcl_area(tcl, values, 0, *image, v) != TCL_OK) ? TCL_ERROR :
             _pntr_tcl_transformed(tcl, image, pntr_image_from_image(*image, v[0], v[1], v[2], v[3]));
     }
-    if (strcmp(option, "-flip") == 0) {
+    if (PNTR_TCL_STRCMP(option, "-flip") == 0) {
         bool horizontal, vertical;
         if (_pntr_tcl_direction(tcl, values[0], &horizontal, &vertical) != TCL_OK || _pntr_tcl_transformed(tcl, image, pntr_image_copy(*image)) != TCL_OK) {
             return TCL_ERROR;
@@ -1337,12 +1351,12 @@ static TCL_Result _pntr_tcl_image_option(TCL* tcl, int argc, const char* argv[],
         pntr_image_flip(*image, horizontal, vertical);
         return TCL_OK;
     }
-    if (strcmp(option, "-scale") == 0) {
+    if (PNTR_TCL_STRCMP(option, "-scale") == 0) {
         int v[2];
         return (_pntr_tcl_scaled_size(tcl, values[0], *image, v) != TCL_OK) ? TCL_ERROR :
             _pntr_tcl_transformed(tcl, image, pntr_image_resize(*image, v[0], v[1], smooth ? _pntr_tcl_smooth_filter(*image, v[0], v[1]) : PNTR_FILTER_NEARESTNEIGHBOR));
     }
-    if (strcmp(option, "-rotate") == 0) {
+    if (PNTR_TCL_STRCMP(option, "-rotate") == 0) {
         float degrees;
         return (_pntr_tcl_degrees(tcl, values[0], &degrees) != TCL_OK) ? TCL_ERROR :
             _pntr_tcl_transformed(tcl, image, pntr_image_rotate(*image, degrees, smooth ? PNTR_FILTER_BILINEAR : PNTR_FILTER_NEARESTNEIGHBOR));
@@ -1360,12 +1374,12 @@ static TCL_Result _pntr_tcl_image_options(TCL* tcl, int argc, const char* argv[]
     // -smooth applies to -scale and -rotate wherever it is.
     bool smooth = false;
     for (int i = first; i < argc; i++) {
-        smooth = smooth || strcmp(argv[i], "-smooth") == 0;
+        smooth = smooth || PNTR_TCL_STRCMP(argv[i], "-smooth") == 0;
     }
 
     *tint = PNTR_WHITE;
     for (int i = first; i < argc; i++) {
-        if (strcmp(argv[i], "-smooth") != 0 && _pntr_tcl_image_option(tcl, argc, argv, &i, image, tint, smooth) != TCL_OK) {
+        if (PNTR_TCL_STRCMP(argv[i], "-smooth") != 0 && _pntr_tcl_image_option(tcl, argc, argv, &i, image, tint, smooth) != TCL_OK) {
             pntr_unload_image(*image);
             return TCL_ERROR;
         }
@@ -1396,7 +1410,7 @@ static pntr_image* _pntr_tcl_load_image(TCL* tcl, pntr_tcl* state, const char* f
  * @return Where it is in pntr_tcl::images, or -1 when there isn't one.
  */
 static int _pntr_tcl_find_image(const pntr_tcl* state, const char* name) {
-    if (strncmp(name, "image", 5) != 0 || name[5] < '1' || name[5] > '9') {
+    if (PNTR_TCL_STRNCMP(name, "image", 5) != 0 || name[5] < '1' || name[5] > '9') {
         return -1;
     }
     int id = 0;
@@ -1464,13 +1478,13 @@ static TCL_Result _pntr_tcl_image_unload(TCL* tcl, int argc, const char* argv[],
 
 static TCL_Result _pntr_tcl_image(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
-    if (argc > 1 && strcmp(argv[1], "load") == 0) {
+    if (argc > 1 && PNTR_TCL_STRCMP(argv[1], "load") == 0) {
         return _pntr_tcl_image_load(tcl, argc, argv, state);
     }
-    if (argc > 1 && strcmp(argv[1], "size") == 0) {
+    if (argc > 1 && PNTR_TCL_STRCMP(argv[1], "size") == 0) {
         return _pntr_tcl_image_size(tcl, argc, argv, state);
     }
-    if (argc > 1 && strcmp(argv[1], "unload") == 0) {
+    if (argc > 1 && PNTR_TCL_STRCMP(argv[1], "unload") == 0) {
         return _pntr_tcl_image_unload(tcl, argc, argv, state);
     }
 
@@ -1544,7 +1558,7 @@ static TCL_Result _pntr_tcl_adopt(TCL* tcl, pntr_tcl* state, pntr_image* transfo
     }
     // Copied rather than drawn, so transparent pixels stay as they are rather than being blended.
     for (int y = 0; y < transformed->height; y++) {
-        memcpy(&PNTR_PIXEL(state->image, 0, y), &PNTR_PIXEL(transformed, 0, y), (size_t)transformed->width * sizeof(pntr_color));
+        PNTR_MEMCPY(&PNTR_PIXEL(state->image, 0, y), &PNTR_PIXEL(transformed, 0, y), (size_t)transformed->width * sizeof(pntr_color));
     }
     pntr_unload_image(transformed);
     _pntr_tcl_resized(state);
@@ -1555,7 +1569,7 @@ static TCL_Result _pntr_tcl_adopt(TCL* tcl, pntr_tcl* state, pntr_image* transfo
  * Parses the optional filter of `rotate` and `scale`: nearest neighbor, which keeps pixel art crisp, unless it's smooth.
  */
 static TCL_Result _pntr_tcl_filter(TCL* tcl, const char* text, pntr_filter* filter) {
-    if (strcmp(text, "smooth") != 0) {
+    if (PNTR_TCL_STRCMP(text, "smooth") != 0) {
         return TCL_Error(tcl, "expected smooth but got \"%s\"", text);
     }
     *filter = PNTR_FILTER_BILINEAR;
@@ -1589,7 +1603,7 @@ static TCL_Result _pntr_tcl_rotate(TCL* tcl, int argc, const char* argv[], void*
 
 static TCL_Result _pntr_tcl_scale(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
-    bool smooth = argc > 2 && strcmp(argv[argc - 1], "smooth") == 0;
+    bool smooth = argc > 2 && PNTR_TCL_STRCMP(argv[argc - 1], "smooth") == 0;
     if (smooth) {
         argc--;
     }
@@ -1631,7 +1645,7 @@ static TCL_Result _pntr_tcl_filter_command(TCL* tcl, int argc, const char* argv[
         return TCL_ERROR;
     }
     const char* name = argv[1];
-    if (strcmp(name, "grayscale") == 0 || strcmp(name, "invert") == 0) {
+    if (PNTR_TCL_STRCMP(name, "grayscale") == 0 || PNTR_TCL_STRCMP(name, "invert") == 0) {
         if (argc != 2) {
             return TCL_WrongArgs(tcl, usage);
         }
@@ -1646,7 +1660,7 @@ static TCL_Result _pntr_tcl_filter_command(TCL* tcl, int argc, const char* argv[
 
     // tint and replace take colors.
     pntr_color colors[2];
-    if (strcmp(name, "tint") == 0 || strcmp(name, "replace") == 0) {
+    if (PNTR_TCL_STRCMP(name, "tint") == 0 || PNTR_TCL_STRCMP(name, "replace") == 0) {
         int count = (name[0] == 't') ? 1 : 2;
         if (argc != 2 + count) {
             return TCL_WrongArgs(tcl, usage);
@@ -1666,9 +1680,9 @@ static TCL_Result _pntr_tcl_filter_command(TCL* tcl, int argc, const char* argv[
     }
 
     // The others take an amount, from -1 to 1.
-    bool brightness = strcmp(name, "brightness") == 0;
-    bool contrast = strcmp(name, "contrast") == 0;
-    if (!brightness && !contrast && strcmp(name, "fade") != 0) {
+    bool brightness = PNTR_TCL_STRCMP(name, "brightness") == 0;
+    bool contrast = PNTR_TCL_STRCMP(name, "contrast") == 0;
+    if (!brightness && !contrast && PNTR_TCL_STRCMP(name, "fade") != 0) {
         return TCL_Error(tcl, "unknown filter \"%s\", use grayscale, invert, tint, brightness, contrast, fade or replace", name);
     }
     float amount = 0.0f;
@@ -1701,11 +1715,12 @@ static TCL_Result _pntr_tcl_check_image_type(TCL* tcl, const char* fileName) {
     if (pntr_get_file_image_type(fileName) != PNTR_IMAGE_TYPE_UNKNOWN) {
         return TCL_OK;
     }
-    const char* extension = strrchr(fileName, '.');
-    if (extension == NULL || strchr(extension, '/') != NULL || strchr(extension, '\\') != NULL) {
-        return TCL_OK;
+    bool extension = false;
+    for (const char* c = fileName; *c != '\0'; c++) {
+        // A dot in a directory's name isn't an extension.
+        extension = *c == '.' || (extension && *c != '/' && *c != '\\');
     }
-    return TCL_Error(tcl, "can't save \"%s\", use .png, .jpg or .bmp", fileName);
+    return !extension ? TCL_OK : TCL_Error(tcl, "can't save \"%s\", use .png, .jpg or .bmp", fileName);
 }
 
 static TCL_Result _pntr_tcl_screenshot(TCL* tcl, int argc, const char* argv[], void* userdata) {
@@ -1747,7 +1762,7 @@ static TCL_Result _pntr_tcl_ascii(TCL* tcl, int argc, const char* argv[], void* 
 
     // Characters are about twice as tall as they are wide.
     int rows = columns * state->image->height / state->image->width / 2;
-    rows = (rows > 0) ? rows : 1;
+    rows = PNTR_MAX(rows, 1);
     pntr_image* scaled = pntr_image_resize(state->image, columns, rows, _pntr_tcl_smooth_filter(state->image, columns, rows));
     if (scaled == NULL) {
         return TCL_Error(tcl, "couldn't scale the image");
@@ -1793,7 +1808,7 @@ static bool _pntr_tcl_is_ignored(pntr_tcl* state, int x, int y) {
 
 static TCL_Result _pntr_tcl_ignore(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
-    if (argc == 2 && strcmp(argv[1], "none") == 0) {
+    if (argc == 2 && PNTR_TCL_STRCMP(argv[1], "none") == 0) {
         state->ignoredCount = 0;
         return TCL_OK;
     }
@@ -1916,10 +1931,10 @@ static TCL_Result _pntr_tcl_assert_pixel(TCL* tcl, int argc, const char* argv[],
 
 static TCL_Result _pntr_tcl_assert(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
-    if (argc > 1 && strcmp(argv[1], "image") == 0) {
+    if (argc > 1 && PNTR_TCL_STRCMP(argv[1], "image") == 0) {
         return _pntr_tcl_assert_image(tcl, argc, argv, state);
     }
-    if (argc > 1 && strcmp(argv[1], "pixel") == 0) {
+    if (argc > 1 && PNTR_TCL_STRCMP(argv[1], "pixel") == 0) {
         return _pntr_tcl_assert_pixel(tcl, argc, argv, state);
     }
     if (TCL_CheckArgs(tcl, argc, 1, 2, "assert expression ?message?, assert image file ?tolerance? ?diff?, or assert pixel x y color ?tolerance?") != TCL_OK) {
@@ -1986,7 +2001,7 @@ PNTR_API pntr_tcl* pntr_load_tcl(pntr_image* image) {
     if (state == NULL) {
         return NULL;
     }
-    memset(state, 0, sizeof(pntr_tcl));
+    PNTR_MEMSET(state, 0, sizeof(pntr_tcl));
     state->image = image;
     state->tcl = TCL_Init();
     if (state->tcl == NULL) {
@@ -2075,10 +2090,10 @@ static bool _pntr_tcl_finish(pntr_tcl* tcl, TCL_Result result, bool lines) {
     // A command that returns TCL_Stop() ends the script on purpose, which isn't an error.
     const char* error = (result == TCL_STOP) ? "" : TCL_GetResult(tcl->tcl);
     pntr_unload_memory(tcl->error);
-    size_t length = strlen(error);
-    tcl->error = (char*)pntr_load_memory(length + 1);
+    size_t size = PNTR_STRSIZE(error);
+    tcl->error = (char*)pntr_load_memory(size);
     if (tcl->error != NULL) {
-        memcpy(tcl->error, error, length + 1);
+        PNTR_MEMCPY(tcl->error, error, size);
     }
     return result == TCL_OK || result == TCL_STOP;
 }
@@ -2088,7 +2103,7 @@ PNTR_API bool pntr_tcl_eval(pntr_tcl* tcl, const char* script) {
         return false;
     }
     TCL_Result result = _pntr_tcl_run(tcl, script, NULL);
-    return _pntr_tcl_finish(tcl, result, strchr(script, '\n') != NULL);
+    return _pntr_tcl_finish(tcl, result, PNTR_STRCHR(script, '\n') != NULL);
 }
 
 PNTR_API bool pntr_tcl_eval_named(pntr_tcl* tcl, const char* script, const char* fileName) {
@@ -2115,7 +2130,7 @@ PNTR_API bool pntr_tcl_eval_file(pntr_tcl* tcl, const char* fileName) {
  */
 static bool _pntr_tcl_reply(pntr_tcl* tcl) {
     const char* result = TCL_GetResult(tcl->tcl);
-    char* reply = (char*)pntr_load_memory(strlen(result) * 2 + 1);
+    char* reply = (char*)pntr_load_memory(PNTR_STRSIZE(result) * 2);
     if (reply == NULL) {
         return false;
     }
@@ -2139,9 +2154,9 @@ static bool _pntr_tcl_reply(pntr_tcl* tcl) {
 static TCL_Result _pntr_tcl_run_command(pntr_tcl* tcl, const char* command, int line) {
     // Named by the line it starts on, so an error says where it is in stdin, even from a procedure
     // defined by an earlier command. One in a sourced file says where it is in that.
-    char name[32] = "";
+    char name[32];
     TCL_SetResultFormat(tcl->tcl, "stdin:%d", line);
-    strncpy(name, TCL_GetResult(tcl->tcl), sizeof(name) - 1);
+    PNTR_MEMCPY(name, TCL_GetResult(tcl->tcl), PNTR_STRSIZE(TCL_GetResult(tcl->tcl)));
     TCL_Result result = TCL_EvalNamed(tcl->tcl, command, name);
     if (result == TCL_STOP) {
         return result;
@@ -2153,7 +2168,7 @@ static TCL_Result _pntr_tcl_run_command(pntr_tcl* tcl, const char* command, int 
         if (errorLine <= 0 || errorName[0] == '\0') {
             TCL_SetResultFormat(tcl->tcl, "error: %s: %s", name, TCL_GetResult(tcl->tcl));
         }
-        else if (strncmp(errorName, "stdin:", 6) == 0 && TCL_ParseInt(tcl->tcl, errorName + 6, &start) == TCL_OK) {
+        else if (PNTR_TCL_STRNCMP(errorName, "stdin:", 6) == 0 && TCL_ParseInt(tcl->tcl, errorName + 6, &start) == TCL_OK) {
             TCL_SetResultFormat(tcl->tcl, "error: stdin:%d: %s", start + errorLine - 1, TCL_GetResult(tcl->tcl));
         }
         else {
@@ -2183,7 +2198,7 @@ PNTR_API bool pntr_tcl_eval_stdin(pntr_tcl* tcl) {
         if (ended && length == 0) {
             break;
         }
-        size_t lineLength = ended ? 0 : strlen(line);
+        size_t lineLength = ended ? 0 : PNTR_STRSIZE(line) - 1;
         if (length + lineLength + 1 > capacity) {
             capacity = (length + lineLength + 1) * 2;
             char* grown = (char*)pntr_load_memory(capacity);
@@ -2191,11 +2206,11 @@ PNTR_API bool pntr_tcl_eval_stdin(pntr_tcl* tcl) {
                 succeeded = false;
                 break;
             }
-            memcpy(grown, command, length);
+            PNTR_MEMCPY(grown, command, length);
             pntr_unload_memory(command);
             command = grown;
         }
-        memcpy(command + length, line, lineLength);
+        PNTR_MEMCPY(command + length, line, lineLength);
         length += lineLength;
         command[length] = '\0';
 
