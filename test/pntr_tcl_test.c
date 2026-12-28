@@ -2,6 +2,7 @@
 #define UNIT_STATIC
 #include "unit.h"
 
+#include <stdio.h> // remove()
 #include <stdlib.h> // malloc()
 
 // Count what pntr allocates, which includes MicroTCL's memory, through pntr_load_memory().
@@ -417,6 +418,104 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "font resources/tuffy.ttf 257"), false);
         STREQUALS(pntr_tcl_error(tcl), "font size must be from 1 to 256");
         EQUALS(pntr_tcl_eval(tcl, "font resources/font.png"), false);
+        test_unload(tcl);
+    });
+
+    IT("image", {
+        pntr_tcl* tcl = test_tcl();
+
+        // A 4x2 image: red, blue and white along the top, on black.
+        EQUALS(pntr_tcl_eval(tcl, "size 4 2; clear black; pixel 0 0 red; pixel 1 0 blue; pixel 2 0 white; screenshot pntr_tcl_test_image.png; size 32 16; clear black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 1 1; assert pixel 1 1 red; assert pixel 3 1 white; assert pixel 0 0 black"), true);
+
+        // The options apply in order: cut out the red and blue, then double it.
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -rect 0 0 2 1 -scale 2; assert pixel 1 1 red; assert pixel 2 0 blue; assert pixel 3 1 blue; assert pixel 4 0 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -flip horizontal; assert pixel 3 0 red; assert pixel 2 0 blue"), true);
+
+        // A quarter turn clockwise takes the top left to the top right.
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -rotate 90; assert pixel 1 0 red; assert pixel 1 1 blue; assert pixel 0 3 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -tint blue; assert pixel 2 0 blue; assert pixel 0 1 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -scale 4 -smooth; assert pixel 0 0 red; assert pixel 15 7 black"), true);
+
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -spin"), false);
+        STREQUALS(pntr_tcl_error(tcl), "unknown option \"-spin\", use -rect, -flip, -scale, -rotate, -tint or -smooth");
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -scale 16 8"), false);
+        STREQUALS(pntr_tcl_error(tcl), "unknown option \"8\", use -rect, -flip, -scale, -rotate, -tint or -smooth");
+        EQUALS(pntr_tcl_eval(tcl, "image"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"image file x y ?options?, image name x y ?options?, image load file ?options?, image size name, or image unload name\"");
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -tint red -tint blue; assert pixel 2 0 blue"), true);
+
+        // Shrinking smoothly averages every pixel, like scale: an 8x8 with one black column is an eighth darker.
+        EQUALS(pntr_tcl_eval(tcl, "size 8 8; clear white; fillrect 4 0 1 8 black; screenshot pntr_tcl_test_shrink.png; scale 0.125 smooth; set expected [pixel 0 0]; size 32 16; clear red"), true);
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_shrink.png 0 0 -scale 0.125 -smooth; assert pixel 0 0 $expected; assert pixel 0 0 #dfdfdf 1"), true);
+        EQUALS(pntr_tcl_eval(tcl, "image [image load pntr_tcl_test_shrink.png] 1 0 -scale 0.125 -smooth; assert pixel 1 0 $expected"), true);
+
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -spin 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "unknown option \"-spin\", use -rect, -flip, -scale, -rotate, -tint or -smooth");
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -rect 0 0 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "-rect needs x y width height");
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -scale"), false);
+        STREQUALS(pntr_tcl_error(tcl), "-scale needs a value");
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -rect 2 0 4 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "2 0 4 2 is outside of the 4x2 image");
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -flip sideways"), false);
+        STREQUALS(pntr_tcl_error(tcl), "expected horizontal, vertical or both but got \"sideways\"");
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -scale 0"), false);
+        STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1000000");
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -tint nope"), false);
+        STREQUALS(pntr_tcl_error(tcl), "expected a color like red or #ff0000 but got \"nope\"");
+        test_unload(tcl);
+    });
+
+    IT("image load, image unload", {
+        pntr_tcl* tcl = test_tcl();
+        EQUALS(pntr_tcl_eval(tcl, "size 4 2; clear black; pixel 0 0 red; pixel 1 0 blue; pixel 2 0 white; screenshot pntr_tcl_test_load.png; size 32 16; clear black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "set all [image load pntr_tcl_test_load.png]"), true);
+        STREQUALS(pntr_tcl_error(tcl), "image1");
+        EQUALS(pntr_tcl_eval(tcl, "set part [image load pntr_tcl_test_load.png -rect 1 0 2 1 -scale 2 -tint blue]"), true);
+        STREQUALS(pntr_tcl_error(tcl), "image2");
+
+        // The size is after the options, and can place the image.
+        EQUALS(pntr_tcl_eval(tcl, "image size $part"), true);
+        STREQUALS(pntr_tcl_error(tcl), "4 2");
+        EQUALS(pntr_tcl_eval(tcl, "lassign [image size $all] width height; assert {$width == 4 && $height == 2}"), true);
+        EQUALS(pntr_tcl_eval(tcl, "image size"), false);
+        EQUALS(pntr_tcl_eval(tcl, "image size pntr_tcl_test_load.png"), false);
+        STREQUALS(pntr_tcl_error(tcl), "no loaded image \"pntr_tcl_test_load.png\"");
+
+        // Once loaded, they draw without the file, with the options from when they were loaded.
+        EQUALS(remove("pntr_tcl_test_load.png"), 0);
+        EQUALS(pntr_tcl_eval(tcl, "image $all 0 0; image $part 0 4; assert pixel 0 0 red; assert pixel 2 0 white; assert pixel 2 5 blue; assert pixel 3 4 blue; assert pixel 4 4 black"), true);
+
+        // Options when drawing change a copy, leaving the loaded image as it was.
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image $all 0 0 -flip horizontal; assert pixel 3 0 red; image $all 0 0 -rect 0 0 2 1 -flip horizontal; assert pixel 1 0 red"), true);
+        EQUALS(pntr_tcl_eval(tcl, "image $all 0 0 -scale 2; image $all 0 0 -rotate 90 -flip both; image $all 0 0 -tint blue"), true);
+        EQUALS(pntr_tcl_eval(tcl, "image $all 0 0 -flip both -spin 2"), false);
+        EQUALS(pntr_tcl_eval(tcl, "image $all 0 0 -rect 2 0 4 2"), false);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image $all 0 0; assert pixel 0 0 red; assert pixel 1 0 blue; assert pixel 2 0 white; assert pixel 3 0 black"), true);
+
+        // An unloaded name isn't used again.
+        EQUALS(pntr_tcl_eval(tcl, "screenshot pntr_tcl_test_load.png; image unload $all; image load pntr_tcl_test_load.png"), true);
+        STREQUALS(pntr_tcl_error(tcl), "image3");
+        EQUALS(pntr_tcl_eval(tcl, "image $all 0 0"), false);
+        STREQUALS(pntr_tcl_error(tcl), "couldn't load \"image1\"");
+        EQUALS(pntr_tcl_eval(tcl, "image unload $all"), false);
+        STREQUALS(pntr_tcl_error(tcl), "no loaded image \"image1\"");
+        EQUALS(pntr_tcl_eval(tcl, "image unload image99999999999999999999"), false);
+        EQUALS(pntr_tcl_eval(tcl, "image unload image02"), false);
+        EQUALS(pntr_tcl_eval(tcl, "image unload image2x"), false);
+
+        EQUALS(pntr_tcl_eval(tcl, "image load pntr_tcl_test_missing.png"), false);
+        STREQUALS(pntr_tcl_error(tcl), "couldn't load \"pntr_tcl_test_missing.png\"");
+        EQUALS(pntr_tcl_eval(tcl, "image load pntr_tcl_test_load.png -spin 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "unknown option \"-spin\", use -rect, -flip, -scale, -rotate, -tint or -smooth");
+        EQUALS(pntr_tcl_eval(tcl, "image load"), false);
+        EQUALS(pntr_tcl_eval(tcl, "image unload"), false);
+
+        // Loading in a loop fails, rather than running out of memory, and unloading makes room.
+        EQUALS(pntr_tcl_eval(tcl, "while 1 {set last [image load pntr_tcl_test_load.png]}"), false);
+        STREQUALS(pntr_tcl_error(tcl), "can only load 256 images, use image unload");
+        EQUALS(pntr_tcl_eval(tcl, "image $last 0 0; image unload $last; image load pntr_tcl_test_load.png"), true);
         test_unload(tcl);
     });
 
