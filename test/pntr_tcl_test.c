@@ -437,6 +437,14 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -tint blue; assert pixel 2 0 blue; assert pixel 0 1 black"), true);
         EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -scale 4 -smooth; assert pixel 0 0 red; assert pixel 15 7 black"), true);
 
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -spin"), false);
+        STREQUALS(pntr_tcl_error(tcl), "unknown option \"-spin\", use -rect, -flip, -scale, -rotate, -tint or -smooth");
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -scale 16 8"), false);
+        STREQUALS(pntr_tcl_error(tcl), "unknown option \"8\", use -rect, -flip, -scale, -rotate, -tint or -smooth");
+        EQUALS(pntr_tcl_eval(tcl, "image"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"image file x y ?options?, image name x y ?options?, image load file ?options?, image size name, or image unload name\"");
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -tint red -tint blue; assert pixel 2 0 blue"), true);
+
         // Shrinking smoothly averages every pixel, like scale: an 8x8 with one black column is an eighth darker.
         EQUALS(pntr_tcl_eval(tcl, "size 8 8; clear white; fillrect 4 0 1 8 black; screenshot pntr_tcl_test_shrink.png; scale 0.125 smooth; set expected [pixel 0 0]; size 32 16; clear red"), true);
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_shrink.png 0 0 -scale 0.125 -smooth; assert pixel 0 0 $expected; assert pixel 0 0 #dfdfdf 1"), true);
@@ -466,6 +474,14 @@ MODULE(pntr_tcl, {
         STREQUALS(pntr_tcl_error(tcl), "image1");
         EQUALS(pntr_tcl_eval(tcl, "set part [image load pntr_tcl_test_load.png -rect 1 0 2 1 -scale 2 -tint blue]"), true);
         STREQUALS(pntr_tcl_error(tcl), "image2");
+
+        // The size is after the options, and can place the image.
+        EQUALS(pntr_tcl_eval(tcl, "image size $part"), true);
+        STREQUALS(pntr_tcl_error(tcl), "4 2");
+        EQUALS(pntr_tcl_eval(tcl, "lassign [image size $all] width height; assert {$width == 4 && $height == 2}"), true);
+        EQUALS(pntr_tcl_eval(tcl, "image size"), false);
+        EQUALS(pntr_tcl_eval(tcl, "image size pntr_tcl_test_load.png"), false);
+        STREQUALS(pntr_tcl_error(tcl), "no loaded image \"pntr_tcl_test_load.png\"");
 
         // Once loaded, they draw without the file, with the options from when they were loaded.
         EQUALS(remove("pntr_tcl_test_load.png"), 0);

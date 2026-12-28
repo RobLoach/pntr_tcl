@@ -95,9 +95,10 @@
  * | `text x y color text` | Draw text with pntr_tcl::font, or the default font. |
  * | `textsize text` | Get how big text is when drawn, as "width height". |
  * | `font file ?size?`, `font file characters`, `font default` | Use a TTF font, a BMFont image with its characters, or the default font. |
- * | `image file x y ?options?` | Draw an image file. Options change it first, in order: `-rect x y width height` cuts out an area, `-flip direction` mirrors it like `flip`, `-scale factor` and `-rotate degrees` stretch and turn it like `scale` and `rotate`, and `-tint color` tints it. `-smooth` blends the pixels when scaling and rotating. |
+ * | `image file x y ?options?` | Draw an image file. Options change it first, in order: `-rect x y width height` cuts out an area, `-flip direction` mirrors it like `flip`, `-scale factor` and `-rotate degrees` stretch and turn it like `scale` and `rotate`, and `-tint color` tints it, with the last one when there's more than one. `-smooth` blends the pixels when scaling and rotating. |
  * | `image load file ?options?` | Load an image file to draw more than once, and get a name for it, like `image1`. Takes the same options as `image`, applied once. |
  * | `image name x y ?options?` | Draw a loaded image. |
+ * | `image size name` | Get a loaded image's size as "width height". |
  * | `image unload name` | Unload a loaded image, which otherwise happens with the interpreter. |
  * | `size ?width height ?color??` | Get the image's size as "width height", or resize the canvas, keeping the image at the top left. |
  * | `flip ?direction?` | Mirror the image, `horizontal` by default, `vertical` or `both`. |
@@ -122,7 +123,7 @@
  *
  * Keep a loaded image's name in a variable, like `set ship [image load ship.png]`, then draw it with
  * `image $ship 10 10`. Up to 256 can be loaded at once. A file that's named like a loaded image, or
- * `load` or `unload`, needs its directory, like `./load`.
+ * `load`, `size` or `unload`, needs its directory, like `./load`.
  *
  * `rotate` and `scale` keep pixels sharp, for pixel art, unless they're `smooth`. The commands that change
  * the image's size, `size`, `rotate`, `scale` and `crop`, change it in place, so pntr_tcl::image stays the same pointer.
@@ -1239,6 +1240,9 @@ static TCL_Result _pntr_tcl_transformed(TCL* tcl, pntr_image** image, pntr_image
  */
 static TCL_Result _pntr_tcl_image_option(TCL* tcl, int argc, const char* argv[], int* i, pntr_image** image, pntr_color* tint, bool smooth) {
     const char* option = argv[*i];
+    if (strcmp(option, "-rect") != 0 && strcmp(option, "-flip") != 0 && strcmp(option, "-scale") != 0 && strcmp(option, "-rotate") != 0 && strcmp(option, "-tint") != 0) {
+        return TCL_Error(tcl, "unknown option \"%s\", use -rect, -flip, -scale, -rotate, -tint or -smooth", option);
+    }
     int needed = (strcmp(option, "-rect") == 0) ? 4 : 1;
     if (*i + needed >= argc) {
         return TCL_Error(tcl, "%s needs %s", option, (needed == 4) ? "x y width height" : "a value");
@@ -1269,10 +1273,7 @@ static TCL_Result _pntr_tcl_image_option(TCL* tcl, int argc, const char* argv[],
         return (_pntr_tcl_degrees(tcl, values[0], &degrees) != TCL_OK) ? TCL_ERROR :
             _pntr_tcl_transformed(tcl, image, pntr_image_rotate(*image, degrees, smooth ? PNTR_FILTER_BILINEAR : PNTR_FILTER_NEARESTNEIGHBOR));
     }
-    if (strcmp(option, "-tint") == 0) {
-        return pntr_tcl_get_color(tcl, values[0], tint);
-    }
-    return TCL_Error(tcl, "unknown option \"%s\", use -rect, -flip, -scale, -rotate, -tint or -smooth", option);
+    return pntr_tcl_get_color(tcl, values[0], tint);
 }
 
 /**
@@ -1363,6 +1364,17 @@ static TCL_Result _pntr_tcl_image_load(TCL* tcl, int argc, const char* argv[], p
     return TCL_SetResultFormat(tcl, "image%d", state->lastImageId);
 }
 
+static TCL_Result _pntr_tcl_image_size(TCL* tcl, int argc, const char* argv[], pntr_tcl* state) {
+    if (argc != 3) {
+        return TCL_WrongArgs(tcl, "image size name");
+    }
+    int slot = _pntr_tcl_find_image(state, argv[2]);
+    if (slot < 0) {
+        return TCL_Error(tcl, "no loaded image \"%s\"", argv[2]);
+    }
+    return TCL_SetResultFormat(tcl, "%d %d", state->images[slot]->width, state->images[slot]->height);
+}
+
 static TCL_Result _pntr_tcl_image_unload(TCL* tcl, int argc, const char* argv[], pntr_tcl* state) {
     if (argc != 3) {
         return TCL_WrongArgs(tcl, "image unload name");
@@ -1381,12 +1393,15 @@ static TCL_Result _pntr_tcl_image(TCL* tcl, int argc, const char* argv[], void* 
     if (argc > 1 && strcmp(argv[1], "load") == 0) {
         return _pntr_tcl_image_load(tcl, argc, argv, state);
     }
+    if (argc > 1 && strcmp(argv[1], "size") == 0) {
+        return _pntr_tcl_image_size(tcl, argc, argv, state);
+    }
     if (argc > 1 && strcmp(argv[1], "unload") == 0) {
         return _pntr_tcl_image_unload(tcl, argc, argv, state);
     }
 
     int v[2];
-    if (TCL_CheckArgs(tcl, argc, 3, -1, "image file x y ?-rect x y width height? ?-flip direction? ?-scale factor? ?-rotate degrees? ?-tint color? ?-smooth?") != TCL_OK || _pntr_tcl_ints(tcl, argv, 2, 2, v) != TCL_OK) {
+    if (TCL_CheckArgs(tcl, argc, 3, -1, "image file x y ?options?, image name x y ?options?, image load file ?options?, image size name, or image unload name") != TCL_OK || _pntr_tcl_ints(tcl, argv, 2, 2, v) != TCL_OK) {
         return TCL_ERROR;
     }
 

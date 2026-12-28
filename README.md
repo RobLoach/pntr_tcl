@@ -90,9 +90,10 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 | `text x y color text` | Draw text with pntr_tcl::font, or the default font. |
 | `textsize text` | Get how big text is when drawn, as "width height". |
 | `font file ?size?`, `font file characters`, `font default` | Use a TTF font, a BMFont image with its characters, or the default font. |
-| `image file x y ?options?` | Draw an image file. Options change it first, in order: `-rect x y width height` cuts out an area, `-flip direction` mirrors it like `flip`, `-scale factor` and `-rotate degrees` stretch and turn it like `scale` and `rotate`, and `-tint color` tints it. `-smooth` blends the pixels when scaling and rotating. |
+| `image file x y ?options?` | Draw an image file. Options change it first, in order: `-rect x y width height` cuts out an area, `-flip direction` mirrors it like `flip`, `-scale factor` and `-rotate degrees` stretch and turn it like `scale` and `rotate`, and `-tint color` tints it, with the last one when there's more than one. `-smooth` blends the pixels when scaling and rotating. |
 | `image load file ?options?` | Load an image file to draw more than once, and get a name for it, like `image1`. Takes the same options as `image`, applied once. |
 | `image name x y ?options?` | Draw a loaded image. |
+| `image size name` | Get a loaded image's size as "width height". |
 | `image unload name` | Unload a loaded image, which otherwise happens with the interpreter. |
 | `size ?width height ?color??` | Get the image's size as "width height", or resize the canvas, keeping the image at the top left. |
 | `flip ?direction?` | Mirror the image, `horizontal` by default, `vertical` or `both`. |
@@ -120,9 +121,13 @@ set ship [image load ship.png -scale 2]
 for {set x 0} {$x < 200} {incr x 40} {
     image $ship $x 10
 }
+
+# Center it along the bottom.
+lassign [image size $ship] width height
+image $ship [expr {(200 - $width) / 2}] [expr {200 - $height}]
 ```
 
-A file that's named like a loaded image, or `load` or `unload`, needs its directory, like `./load`.
+A file that's named like a loaded image, or `load`, `size` or `unload`, needs its directory, like `./load`.
 
 `rotate` and `scale` keep pixels sharp, for pixel art, unless they're `smooth`.
 
