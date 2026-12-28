@@ -324,6 +324,26 @@ PNTR_API bool pntr_tcl_eval_named(pntr_tcl* tcl, const char* script, const char*
 PNTR_API bool pntr_tcl_eval_file(pntr_tcl* tcl, const char* fileName);
 
 /**
+ * Calls a command or procedure with its words already split, so they aren't parsed, like for a script's own
+ * callbacks. Files that it uses are relative to the script running, or to the current directory when none is.
+ *
+ * @code
+ * const char* argv[] = {"on_drop", fileName};
+ * if (!pntr_tcl_call(tcl, 2, argv)) {
+ *     printf("%s\n", pntr_tcl_error(tcl));
+ * }
+ * @endcode
+ *
+ * @param tcl The interpreter.
+ * @param argc How many words there are, including the name.
+ * @param argv The words, starting with the name.
+ *
+ * @return True on success, with its result in pntr_tcl_error(). On failure, pntr_tcl_error() says what failed,
+ *         and where, when it's within a procedure. A command that returns TCL_Stop() ends it successfully.
+ */
+PNTR_API bool pntr_tcl_call(pntr_tcl* tcl, int argc, const char* argv[]);
+
+/**
  * Evaluates commands from stdin until it ends, each once it's complete, so that another program can drive
  * the script. Each replies with one line on stdout: its result, which can be empty, or `error: stdin:3: ...`
  * without stopping. Backslashes, newlines and carriage returns in a reply are escaped, like `\n`.
@@ -360,6 +380,16 @@ PNTR_API bool pntr_tcl_set_args(pntr_tcl* tcl, const char* argv0, int argc, cons
  * @return The path, to unload with pntr_unload_memory(), or NULL when out of memory.
  */
 PNTR_API char* pntr_tcl_path(pntr_tcl* tcl, const char* fileName);
+
+/**
+ * Whether a file name ends with an extension, ignoring ASCII case.
+ *
+ * @param fileName The file name.
+ * @param extension The extension, with its dot, like ".png".
+ *
+ * @return True when it does.
+ */
+PNTR_API bool pntr_tcl_has_extension(const char* fileName, const char* extension);
 
 /**
  * Gets the last error, with where it is, like `face.tcl:3: invalid command name "nope"`.
@@ -1195,25 +1225,13 @@ PNTR_API char* pntr_tcl_path(pntr_tcl* tcl, const char* fileName) {
     return path;
 }
 
-/**
- * Whether the file name ends with the extension, ignoring case.
- */
-static bool _pntr_tcl_has_extension(const char* fileName, const char* extension) {
-    size_t length = PNTR_STRSIZE(fileName) - 1;
-    size_t extensionLength = PNTR_STRSIZE(extension) - 1;
-    if (length < extensionLength) {
+PNTR_API bool pntr_tcl_has_extension(const char* fileName, const char* extension) {
+    if (fileName == NULL || extension == NULL) {
         return false;
     }
-    for (size_t i = 0; i < extensionLength; i++) {
-        char c = fileName[length - extensionLength + i];
-        if (c >= 'A' && c <= 'Z') {
-            c = (char)(c - 'A' + 'a');
-        }
-        if (c != extension[i]) {
-            return false;
-        }
-    }
-    return true;
+    size_t length = PNTR_STRSIZE(fileName);
+    size_t extensionLength = PNTR_STRSIZE(extension);
+    return length >= extensionLength && _pntr_tcl_equals_nocase(fileName + length - extensionLength, extension);
 }
 
 static TCL_Result _pntr_tcl_font(TCL* tcl, int argc, const char* argv[], void* userdata) {
@@ -1226,7 +1244,7 @@ static TCL_Result _pntr_tcl_font(TCL* tcl, int argc, const char* argv[], void* u
         return TCL_WrongArgs(tcl, "font file ?size?, font file characters, or font default");
     }
     if (PNTR_TCL_STRCMP(argv[1], "default") != 0) {
-        bool ttf = _pntr_tcl_has_extension(argv[1], ".ttf");
+        bool ttf = pntr_tcl_has_extension(argv[1], ".ttf");
         int size = 16;
         if (ttf && argc > 2 && pntr_tcl_get_int(tcl, argv[2], &size) != TCL_OK) {
             return TCL_ERROR;
@@ -2184,6 +2202,14 @@ PNTR_API bool pntr_tcl_eval_file(pntr_tcl* tcl, const char* fileName) {
         return false;
     }
     return _pntr_tcl_finish(tcl, _pntr_tcl_run_file(tcl, fileName), true);
+}
+
+PNTR_API bool pntr_tcl_call(pntr_tcl* tcl, int argc, const char* argv[]) {
+    if (tcl == NULL || argc < 1 || argv == NULL) {
+        return false;
+    }
+    TCL_Result result = TCL_Call(tcl->tcl, argc, argv);
+    return _pntr_tcl_finish(tcl, (result == TCL_RETURN) ? TCL_OK : result, true);
 }
 
 /**

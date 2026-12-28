@@ -984,6 +984,58 @@ MODULE(pntr_tcl, {
         test_unload(tcl);
     });
 
+    IT("pntr_tcl_has_extension()", {
+        EQUALS(pntr_tcl_has_extension("steps.tcl", ".tcl"), true);
+        EQUALS(pntr_tcl_has_extension("STEPS.TCL", ".tcl"), true);
+        EQUALS(pntr_tcl_has_extension("steps.tcl", ".TCL"), true);
+        EQUALS(pntr_tcl_has_extension(".tcl", ".tcl"), true);
+        EQUALS(pntr_tcl_has_extension("steps.tcl.txt", ".tcl"), false);
+        EQUALS(pntr_tcl_has_extension("stepstcl", ".tcl"), false);
+        EQUALS(pntr_tcl_has_extension("tcl", ".tcl"), false);
+        EQUALS(pntr_tcl_has_extension("", ".tcl"), false);
+        EQUALS(pntr_tcl_has_extension(NULL, ".tcl"), false);
+        EQUALS(pntr_tcl_has_extension("steps.tcl", NULL), false);
+    });
+
+    IT("pntr_tcl_call()", {
+        pntr_tcl* tcl = test_tcl();
+        const char* args[2];
+
+        // The words aren't parsed, and the result is kept.
+        EQUALS(pntr_tcl_eval(tcl, "proc greet {name} { return \"hello $name\" }"), true);
+        args[0] = "greet";
+        args[1] = "$two [words]";
+        EQUALS(pntr_tcl_call(tcl, 2, args), true);
+        STREQUALS(pntr_tcl_error(tcl), "hello $two [words]");
+
+        // An error says where it is in the file that the procedure is from, however long it is.
+        EQUALS(pntr_tcl_eval_file(tcl, "resources/script_proc.tcl"), true);
+        args[0] = "fails";
+        EQUALS(pntr_tcl_call(tcl, 1, args), false);
+        STREQUALS(pntr_tcl_error(tcl), "resources/script_proc.tcl:4: invalid command name \"nope\"");
+        EQUALS(pntr_tcl_eval_named(tcl, "proc long {} { error [string repeat x 2000] }", "long.tcl"), true);
+        args[0] = "long";
+        EQUALS(pntr_tcl_call(tcl, 1, args), false);
+        EQUALS(strlen(pntr_tcl_error(tcl)), strlen("long.tcl:1: ") + 2000);
+
+        // One that isn't in a procedure has no place.
+        args[0] = "nope";
+        EQUALS(pntr_tcl_call(tcl, 1, args), false);
+        STREQUALS(pntr_tcl_error(tcl), "invalid command name \"nope\"");
+
+        // Stopping isn't a failure.
+        EQUALS(TCL_CreateCommand(tcl->tcl, "exit", test_exit, NULL, NULL), TCL_OK);
+        EQUALS(pntr_tcl_eval(tcl, "proc stops {} { exit; nope }"), true);
+        args[0] = "stops";
+        EQUALS(pntr_tcl_call(tcl, 1, args), true);
+        STREQUALS(pntr_tcl_error(tcl), "");
+
+        EQUALS(pntr_tcl_call(NULL, 1, args), false);
+        EQUALS(pntr_tcl_call(tcl, 0, args), false);
+        EQUALS(pntr_tcl_call(tcl, 1, NULL), false);
+        test_unload(tcl);
+    });
+
     IT("pntr_tcl_set_args()", {
         pntr_tcl* tcl = test_tcl();
         const char* args[2];
