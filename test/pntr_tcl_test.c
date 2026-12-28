@@ -750,6 +750,12 @@ MODULE(pntr_tcl, {
         // An extension that can't be saved is refused, rather than saving a PNG in it.
         EQUALS(pntr_tcl_eval(tcl, "screenshot pntr_tcl_test.gif"), false);
         STREQUALS(pntr_tcl_error(tcl), "can't save \"pntr_tcl_test.gif\", use .png, .jpg or .bmp");
+        EQUALS(pntr_tcl_eval(tcl, "screenshot missing.dir/pntr_tcl_test.gif"), false);
+        STREQUALS(pntr_tcl_error(tcl), "can't save \"missing.dir/pntr_tcl_test.gif\", use .png, .jpg or .bmp");
+
+        // A dot in the directory's name isn't an extension.
+        EQUALS(pntr_tcl_eval(tcl, "screenshot missing.dir/pntr_tcl_test"), false);
+        STREQUALS(pntr_tcl_error(tcl), "couldn't save \"missing.dir/pntr_tcl_test\"");
         EQUALS(pntr_tcl_eval(tcl, "assert image pntr_tcl_test.png 0 pntr_tcl_test_diff.gif"), false);
 
         // Two pixels differ, and the diff shows them.
