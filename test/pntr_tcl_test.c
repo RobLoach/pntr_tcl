@@ -37,6 +37,31 @@ static void test_puts_error(pntr_tcl* tcl, const char* text, size_t length) {
 
 #define PNTR_TCL_PUTS(tcl, text, length) test_puts((tcl), (text), (length))
 #define PNTR_TCL_PUTS_ERROR(tcl, text, length) test_puts_error((tcl), (text), (length))
+
+// Have pntr_tcl_eval_stdin() read from a string, and keep its replies.
+static const char* test_input = "";
+static char test_replies[256];
+static char* test_gets(char* buffer, int size) {
+    int length = 0;
+    while (length < size - 1 && test_input[0] != '\0') {
+        buffer[length++] = *test_input++;
+        if (buffer[length - 1] == '\n') {
+            break;
+        }
+    }
+    buffer[length] = '\0';
+    return (length > 0) ? buffer : NULL;
+}
+static void test_reply(const char* text, size_t length) {
+    size_t used = strlen(test_replies);
+    if (used + length < sizeof(test_replies)) {
+        memcpy(test_replies + used, text, length);
+        test_replies[used + length] = '\0';
+    }
+}
+
+#define PNTR_TCL_GETS(tcl, buffer, size) ((void)(tcl), test_gets((buffer), (size)))
+#define PNTR_TCL_REPLY(tcl, text, length) ((void)(tcl), test_reply((text), (length)))
 #define PNTR_TCL_IMPLEMENTATION
 #include "../pntr_tcl.h"
 
@@ -72,6 +97,16 @@ static TCL_Result test_exit(TCL* tcl, int argc, const char* argv[], void* userda
     (void)argv;
     (void)userdata;
     return TCL_Stop(tcl);
+}
+
+/**
+ * Counts the times that the image is resized, checking that it already has its new size.
+ */
+static int test_resizes = 0;
+static int test_resized_width = 0;
+static void test_resized(pntr_tcl* tcl) {
+    test_resizes++;
+    test_resized_width = tcl->image->width;
 }
 
 MODULE(pntr_tcl, {
@@ -841,6 +876,91 @@ MODULE(pntr_tcl, {
         EQUALS(TCL_CreateCommand(tcl->tcl, "width", test_width, NULL, NULL), TCL_OK);
         EQUALS(pntr_tcl_eval(tcl, "expr {[width] * 2}"), true);
         STREQUALS(pntr_tcl_error(tcl), "64");
+        test_unload(tcl);
+    });
+
+    IT("pntr_tcl::resized", {
+        pntr_tcl* tcl = test_tcl();
+        EQUALS(pntr_tcl_eval(tcl, "size 16 8"), true);
+        STREQUALS(pntr_tcl_error(tcl), "16 8");
+        tcl->resized = test_resized;
+        test_resizes = 0;
+        EQUALS(pntr_tcl_eval(tcl, "size 20 10"), true);
+        EQUALS(test_resizes, 1);
+        EQUALS(test_resized_width, 20);
+        EQUALS(pntr_tcl_eval(tcl, "scale 2"), true);
+        EQUALS(test_resized_width, 40);
+        EQUALS(pntr_tcl_eval(tcl, "rotate 90"), true);
+        EQUALS(test_resized_width, 20);
+        EQUALS(pntr_tcl_eval(tcl, "crop 0 0 5 5"), true);
+        EQUALS(test_resized_width, 5);
+        EQUALS(test_resizes, 4);
+
+        // Not when nothing is resized.
+        EQUALS(pntr_tcl_eval(tcl, "size; flip; clear red"), true);
+        EQUALS(pntr_tcl_eval(tcl, "size 0 1"), false);
+        EQUALS(pntr_tcl_eval(tcl, "crop 0 0 50 50"), false);
+        EQUALS(test_resizes, 4);
+        test_unload(tcl);
+    });
+
+    IT("pntr_tcl_eval_stdin()", {
+        pntr_tcl* tcl = test_tcl();
+        EQUALS(TCL_CreateCommand(tcl->tcl, "exit", test_exit, NULL, NULL), TCL_OK);
+        test_input = "size\nproc f {} {\n  nope\n}\nset x a\\nb\\\\c\r\nreturn 5";
+        test_replies[0] = '\0';
+        EQUALS(pntr_tcl_eval_stdin(tcl), true);
+        STREQUALS(test_replies, "32 16\n\na\\nb\\\\c\n5\n");
+
+        // Errors don't stop it, while TCL_Stop() does, without replying.
+        test_input = "\n\nf\nnope\n";
+        test_replies[0] = '\0';
+        EQUALS(pntr_tcl_eval_stdin(tcl), false);
+        STREQUALS(test_replies, "\n\nerror: stdin:3: invalid command name \"nope\"\nerror: stdin:4: invalid command name \"nope\"\n");
+        test_input = "exit\nnope\n";
+        test_replies[0] = '\0';
+        EQUALS(pntr_tcl_eval_stdin(tcl), true);
+        STREQUALS(test_replies, "");
+
+        // Nothing to read, and no interpreter.
+        test_input = "";
+        EQUALS(pntr_tcl_eval_stdin(tcl), true);
+        EQUALS(pntr_tcl_eval_stdin(NULL), false);
+        test_unload(tcl);
+    });
+
+    IT("pntr_tcl_path()", {
+        pntr_tcl* tcl = test_tcl();
+        char* path = pntr_tcl_path(tcl, "a.png");
+        STREQUALS(path, "a.png");
+        pntr_unload_memory(path);
+        tcl->fileName = "scripts/face.tcl";
+        path = pntr_tcl_path(tcl, "a.png");
+        STREQUALS(path, "scripts/a.png");
+        pntr_unload_memory(path);
+        path = pntr_tcl_path(tcl, "/tmp/a.png");
+        STREQUALS(path, "/tmp/a.png");
+        pntr_unload_memory(path);
+        tcl->fileName = NULL;
+        EQUALS(pntr_tcl_path(tcl, NULL), NULL);
+        EQUALS(pntr_tcl_path(NULL, "a.png"), NULL);
+        test_unload(tcl);
+    });
+
+    IT("pntr_tcl_set_args()", {
+        pntr_tcl* tcl = test_tcl();
+        const char* args[2];
+        args[0] = "two words";
+        args[1] = "gold";
+        EQUALS(pntr_tcl_set_args(tcl, "face.tcl", 2, args), true);
+        EQUALS(pntr_tcl_eval(tcl, "list $argv0 $argc [lindex $argv 0] [lindex $argv 1]"), true);
+        STREQUALS(pntr_tcl_error(tcl), "face.tcl 2 {two words} gold");
+        EQUALS(pntr_tcl_set_args(tcl, "face.tcl", 0, NULL), true);
+        EQUALS(pntr_tcl_eval(tcl, "list $argc $argv"), true);
+        STREQUALS(pntr_tcl_error(tcl), "0 {}");
+        EQUALS(pntr_tcl_set_args(tcl, NULL, 0, NULL), false);
+        EQUALS(pntr_tcl_set_args(tcl, "face.tcl", 1, NULL), false);
+        EQUALS(pntr_tcl_set_args(NULL, "face.tcl", 0, NULL), false);
         test_unload(tcl);
     });
 
