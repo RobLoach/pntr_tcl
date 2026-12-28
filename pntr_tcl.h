@@ -92,7 +92,7 @@
  * | `arc x y radius start end color ?thickness?` | Draw an arc, in degrees clockwise from the right. |
  * | `fillarc x y radius start end color` | Draw a filled pie slice, with the same angles as `arc`. |
  * | `gradient x y width height topLeft topRight bottomLeft bottomRight` | Draw a rectangle blending between its corner colors. |
- * | `text x y color text` | Draw text with pntr_tcl::font, or the default font. |
+ * | `text x y color text ?-align alignment?` | Draw text with pntr_tcl::font, or the default font. `-align` puts x at the `left`, `center` or `right` of each line. |
  * | `textsize text` | Get how big text is when drawn, as "width height". |
  * | `font file ?size?`, `font file characters`, `font file width height characters`, `font default` | Use a TTF font, a BMFont image with its characters, a TTY font image with its characters in a grid of the width and height, or the default font. |
  * | `image file x y ?options?` | Draw an image file. Options change it first, in order: `-rect x y width height` cuts out an area, `-flip direction` mirrors it like `flip`, `-scale factor` and `-rotate degrees` stretch and turn it like `scale` and `rotate`, and `-tint color` tints it, with the last one when there's more than one. `-smooth` blends the pixels when scaling and rotating. |
@@ -1179,14 +1179,24 @@ static TCL_Result _pntr_tcl_text(TCL* tcl, int argc, const char* argv[], void* u
     pntr_tcl* state = (pntr_tcl*)userdata;
     int v[2];
     pntr_color color;
-    if (TCL_CheckArgs(tcl, argc, 4, 4, "text x y color text") != TCL_OK || _pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK || pntr_tcl_get_color(tcl, argv[3], &color) != TCL_OK) {
+    if (argc != 5 && (argc != 7 || PNTR_TCL_STRCMP(argv[5], "-align") != 0)) {
+        return TCL_WrongArgs(tcl, "text x y color text ?-align left|center|right?");
+    }
+    if (_pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK || pntr_tcl_get_color(tcl, argv[3], &color) != TCL_OK) {
         return TCL_ERROR;
+    }
+    const char* name = (argc == 7) ? argv[6] : "left";
+    bool center = PNTR_TCL_STRCMP(name, "center") == 0;
+    bool right = PNTR_TCL_STRCMP(name, "right") == 0;
+    if (!center && !right && PNTR_TCL_STRCMP(name, "left") != 0) {
+        return TCL_Error(tcl, "expected left, center or right but got \"%s\"", name);
     }
     pntr_font* font = _pntr_tcl_font_for_text(tcl, state);
     if (font == NULL) {
         return TCL_ERROR;
     }
-    pntr_draw_text(state->image, font, argv[4], v[0], v[1], color);
+    pntr_text_align align = center ? PNTR_TEXT_ALIGN_CENTER : right ? PNTR_TEXT_ALIGN_RIGHT : PNTR_TEXT_ALIGN_LEFT;
+    pntr_draw_text_aligned(state->image, font, argv[4], v[0], v[1], align, color);
     return TCL_OK;
 }
 
