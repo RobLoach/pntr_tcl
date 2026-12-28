@@ -37,6 +37,31 @@ static void test_puts_error(pntr_tcl* tcl, const char* text, size_t length) {
 
 #define PNTR_TCL_PUTS(tcl, text, length) test_puts((tcl), (text), (length))
 #define PNTR_TCL_PUTS_ERROR(tcl, text, length) test_puts_error((tcl), (text), (length))
+
+// Have pntr_tcl_eval_stdin() read from a string, and keep its replies.
+static const char* test_input = "";
+static char test_replies[256];
+static char* test_gets(char* buffer, int size) {
+    int length = 0;
+    while (length < size - 1 && test_input[0] != '\0') {
+        buffer[length++] = *test_input++;
+        if (buffer[length - 1] == '\n') {
+            break;
+        }
+    }
+    buffer[length] = '\0';
+    return (length > 0) ? buffer : NULL;
+}
+static void test_reply(const char* text, size_t length) {
+    size_t used = strlen(test_replies);
+    if (used + length < sizeof(test_replies)) {
+        memcpy(test_replies + used, text, length);
+        test_replies[used + length] = '\0';
+    }
+}
+
+#define PNTR_TCL_GETS(tcl, buffer, size) ((void)(tcl), test_gets((buffer), (size)))
+#define PNTR_TCL_REPLY(tcl, text, length) ((void)(tcl), test_reply((text), (length)))
 #define PNTR_TCL_IMPLEMENTATION
 #include "../pntr_tcl.h"
 
@@ -876,6 +901,31 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "size 0 1"), false);
         EQUALS(pntr_tcl_eval(tcl, "crop 0 0 50 50"), false);
         EQUALS(test_resizes, 4);
+        test_unload(tcl);
+    });
+
+    IT("pntr_tcl_eval_stdin()", {
+        pntr_tcl* tcl = test_tcl();
+        EQUALS(TCL_CreateCommand(tcl->tcl, "exit", test_exit, NULL, NULL), TCL_OK);
+        test_input = "size\nproc f {} {\n  nope\n}\nset x a\\nb\\\\c\r\nreturn 5";
+        test_replies[0] = '\0';
+        EQUALS(pntr_tcl_eval_stdin(tcl), true);
+        STREQUALS(test_replies, "32 16\n\na\\nb\\\\c\n5\n");
+
+        // Errors don't stop it, while TCL_Stop() does, without replying.
+        test_input = "\n\nf\nnope\n";
+        test_replies[0] = '\0';
+        EQUALS(pntr_tcl_eval_stdin(tcl), false);
+        STREQUALS(test_replies, "\n\nerror: stdin:3: invalid command name \"nope\"\nerror: stdin:4: invalid command name \"nope\"\n");
+        test_input = "exit\nnope\n";
+        test_replies[0] = '\0';
+        EQUALS(pntr_tcl_eval_stdin(tcl), true);
+        STREQUALS(test_replies, "");
+
+        // Nothing to read, and no interpreter.
+        test_input = "";
+        EQUALS(pntr_tcl_eval_stdin(tcl), true);
+        EQUALS(pntr_tcl_eval_stdin(NULL), false);
         test_unload(tcl);
     });
 

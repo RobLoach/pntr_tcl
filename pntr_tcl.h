@@ -163,6 +163,10 @@
  *   or nowhere with PNTR_NO_STDIO.
  * - PNTR_TCL_PUTS_ERROR(tcl, text, length): Where `puts stderr` writes, given the pntr_tcl.
  *   Defaults to stderr, or nowhere with PNTR_NO_STDIO.
+ * - PNTR_TCL_GETS(tcl, buffer, size): Where pntr_tcl_eval_stdin() reads from, like fgets(). Defaults to
+ *   stdin, or nowhere with PNTR_NO_STDIO.
+ * - PNTR_TCL_REPLY(tcl, text, length): Where pntr_tcl_eval_stdin() writes its replies. Defaults to
+ *   stdout, or nowhere with PNTR_NO_STDIO.
  * - MicroTCL's switches, like MICROTCL_NO_FORMAT or MICROTCL_NO_MATH, leave out Tcl commands that
  *   aren't needed, for a smaller build.
  *
@@ -307,12 +311,13 @@ PNTR_API bool pntr_tcl_eval_file(pntr_tcl* tcl, const char* fileName);
  * the script. Each replies with one line on stdout: its result, which can be empty, or `error: stdin:3: ...`
  * without stopping. Backslashes, newlines and carriage returns in a reply are escaped, like `\n`.
  *
- * `puts` writes to stdout too, unless PNTR_TCL_PUTS or TCL_SetOutput() sends it elsewhere.
+ * `puts` writes to stdout too, unless PNTR_TCL_PUTS or TCL_SetOutput() sends it elsewhere. Define
+ * PNTR_TCL_GETS and PNTR_TCL_REPLY to read commands and write replies somewhere else.
  *
  * @param tcl The interpreter.
  *
  * @return True when every command succeeded. A command that returns TCL_Stop() ends it, without a reply or
- *         failing. False with PNTR_NO_STDIO.
+ *         failing.
  */
 PNTR_API bool pntr_tcl_eval_stdin(pntr_tcl* tcl);
 
@@ -419,10 +424,6 @@ PNTR_API bool pntr_tcl_is_complete(const char* script);
 #endif
 
 #include <string.h> // strcmp(), strlen(), memcpy()
-#ifndef PNTR_NO_STDIO
-    #include <stdio.h> // fgets(), printf()
-    #include <stdlib.h> // strtol()
-#endif
 
 #ifndef PNTR_TCL_PUTS
     #ifdef PNTR_NO_STDIO
@@ -445,6 +446,32 @@ PNTR_API bool pntr_tcl_is_complete(const char* script);
          * Where `puts stderr` writes, given the pntr_tcl, the text and its length. Defaults to stderr.
          */
         #define PNTR_TCL_PUTS_ERROR(tcl, text, length) ((void)(tcl), fwrite((text), 1, (length), stderr))
+    #endif
+#endif
+
+#ifndef PNTR_TCL_GETS
+    #ifdef PNTR_NO_STDIO
+        #define PNTR_TCL_GETS(tcl, buffer, size) ((void)(tcl), (void)(buffer), (void)(size), (char*)NULL)
+    #else
+        #include <stdio.h> // fgets()
+        /**
+         * Where pntr_tcl_eval_stdin() reads from, given the pntr_tcl, and a buffer and its size to fill
+         * like fgets(), returning NULL when the input ends. Defaults to stdin.
+         */
+        #define PNTR_TCL_GETS(tcl, buffer, size) ((void)(tcl), fgets((buffer), (size), stdin))
+    #endif
+#endif
+
+#ifndef PNTR_TCL_REPLY
+    #ifdef PNTR_NO_STDIO
+        #define PNTR_TCL_REPLY(tcl, text, length) ((void)(tcl), (void)(text), (void)(length))
+    #else
+        #include <stdio.h> // fwrite(), fflush()
+        /**
+         * Where pntr_tcl_eval_stdin() writes each reply, given the pntr_tcl, the line and its length.
+         * Defaults to stdout, flushed so that the program reading it isn't left waiting.
+         */
+        #define PNTR_TCL_REPLY(tcl, text, length) ((void)(tcl), fwrite((text), 1, (length), stdout), fflush(stdout))
     #endif
 #endif
 
@@ -2081,21 +2108,29 @@ PNTR_API bool pntr_tcl_eval_file(pntr_tcl* tcl, const char* fileName) {
     return _pntr_tcl_finish(tcl, _pntr_tcl_run_file(tcl, fileName), true);
 }
 
-#ifndef PNTR_NO_STDIO
 /**
- * Writes the interpreter's result as the end of a line of stdout, escaped so that it's only one line.
+ * Replies with the interpreter's result, escaped so that it's only one line.
+ *
+ * @return False when out of memory.
  */
-static void _pntr_tcl_reply(pntr_tcl* tcl) {
-    for (const char* c = TCL_GetResult(tcl->tcl); *c != '\0'; c++) {
-        switch (*c) {
-            case '\\': fputs("\\\\", stdout); break;
-            case '\n': fputs("\\n", stdout); break;
-            case '\r': fputs("\\r", stdout); break;
-            default: putchar(*c); break;
-        }
+static bool _pntr_tcl_reply(pntr_tcl* tcl) {
+    const char* result = TCL_GetResult(tcl->tcl);
+    char* reply = (char*)pntr_load_memory(strlen(result) * 2 + 1);
+    if (reply == NULL) {
+        return false;
     }
-    putchar('\n');
-    fflush(stdout);
+    size_t length = 0;
+    for (const char* c = result; *c != '\0'; c++) {
+        bool escaped = *c == '\\' || *c == '\n' || *c == '\r';
+        if (escaped) {
+            reply[length++] = '\\';
+        }
+        reply[length++] = (*c == '\n') ? 'n' : (*c == '\r') ? 'r' : *c;
+    }
+    reply[length++] = '\n';
+    PNTR_TCL_REPLY(tcl, reply, length);
+    pntr_unload_memory(reply);
+    return true;
 }
 
 /**
@@ -2104,8 +2139,9 @@ static void _pntr_tcl_reply(pntr_tcl* tcl) {
 static TCL_Result _pntr_tcl_run_command(pntr_tcl* tcl, const char* command, int line) {
     // Named by the line it starts on, so an error says where it is in stdin, even from a procedure
     // defined by an earlier command. One in a sourced file says where it is in that.
-    char name[32];
-    snprintf(name, sizeof(name), "stdin:%d", line);
+    char name[32] = "";
+    TCL_SetResultFormat(tcl->tcl, "stdin:%d", line);
+    strncpy(name, TCL_GetResult(tcl->tcl), sizeof(name) - 1);
     TCL_Result result = TCL_EvalNamed(tcl->tcl, command, name);
     if (result == TCL_STOP) {
         return result;
@@ -2113,28 +2149,22 @@ static TCL_Result _pntr_tcl_run_command(pntr_tcl* tcl, const char* command, int 
     if (result != TCL_OK && result != TCL_RETURN) {
         int errorLine = TCL_GetErrorLine(tcl->tcl);
         const char* errorName = TCL_GetErrorName(tcl->tcl);
+        int start = line;
         if (errorLine <= 0 || errorName[0] == '\0') {
-            printf("error: %s: ", name);
+            TCL_SetResultFormat(tcl->tcl, "error: %s: %s", name, TCL_GetResult(tcl->tcl));
         }
-        else if (strncmp(errorName, "stdin:", 6) == 0) {
-            printf("error: stdin:%ld: ", strtol(errorName + 6, NULL, 10) + errorLine - 1);
+        else if (strncmp(errorName, "stdin:", 6) == 0 && TCL_ParseInt(tcl->tcl, errorName + 6, &start) == TCL_OK) {
+            TCL_SetResultFormat(tcl->tcl, "error: stdin:%d: %s", start + errorLine - 1, TCL_GetResult(tcl->tcl));
         }
         else {
-            printf("error: %s:%d: ", errorName, errorLine);
+            TCL_SetResultFormat(tcl->tcl, "error: %s:%d: %s", errorName, errorLine, TCL_GetResult(tcl->tcl));
         }
         result = TCL_ERROR;
     }
-    _pntr_tcl_reply(tcl);
-    return result;
+    return _pntr_tcl_reply(tcl) ? result : TCL_ERROR;
 }
-#endif
 
 PNTR_API bool pntr_tcl_eval_stdin(pntr_tcl* tcl) {
-#ifdef PNTR_NO_STDIO
-    (void)tcl;
-    pntr_set_error(PNTR_ERROR_NOT_SUPPORTED);
-    return false;
-#else
     size_t length = 0;
     size_t capacity = 4096;
     char* command = (tcl != NULL) ? (char*)pntr_load_memory(capacity) : NULL;
@@ -2149,7 +2179,7 @@ PNTR_API bool pntr_tcl_eval_stdin(pntr_tcl* tcl) {
     TCL_Result result = TCL_OK;
     for (bool ended = false; !ended && result != TCL_STOP;) {
         // A command that's unfinished when the input ends still runs, to fail with what it's missing.
-        ended = fgets(line, sizeof(line), stdin) == NULL;
+        ended = PNTR_TCL_GETS(tcl, line, (int)sizeof(line)) == NULL;
         if (ended && length == 0) {
             break;
         }
@@ -2186,7 +2216,6 @@ PNTR_API bool pntr_tcl_eval_stdin(pntr_tcl* tcl) {
     }
     pntr_unload_memory(command);
     return succeeded;
-#endif
 }
 
 PNTR_API bool pntr_tcl_set_args(pntr_tcl* tcl, const char* argv0, int argc, const char* const* argv) {
