@@ -1904,12 +1904,20 @@ static TCL_Result _pntr_tcl_compare_image(TCL* tcl, pntr_tcl* state, const char*
     if (expected == NULL) {
         return TCL_Error(tcl, "couldn't load \"%s\"", fileName);
     }
-    bool sizeDiffers = expected->width != state->image->width || expected->height != state->image->height;
 
     // The diff covers both images, and pixels only one of them covers differ.
-    int width = (expected->width > state->image->width) ? expected->width : state->image->width;
-    int height = (expected->height > state->image->height) ? expected->height : state->image->height;
+    int width = PNTR_MAX(expected->width, state->image->width);
+    int height = PNTR_MAX(expected->height, state->image->height);
     pntr_image* diff = (diffFileName != NULL) ? pntr_gen_image_color(width, height, PNTR_BLACK) : NULL;
+    bool sizeDiffers = expected->width != state->image->width || expected->height != state->image->height;
+    if (sizeDiffers) {
+        TCL_Error(tcl, "\"%s\" is %dx%d, not %dx%d", fileName, expected->width, expected->height, state->image->width, state->image->height);
+        if (diff == NULL) {
+            // Without a diff, there's no need to compare the pixels.
+            pntr_unload_image(expected);
+            return TCL_ERROR;
+        }
+    }
     int different = 0;
     for (int y = 0; y < height; y++) {
         for (int x = 0; x < width; x++) {
@@ -1938,12 +1946,10 @@ static TCL_Result _pntr_tcl_compare_image(TCL* tcl, pntr_tcl* state, const char*
         }
         pntr_unload_image(diff);
     }
+    pntr_unload_image(expected);
     if (sizeDiffers) {
-        TCL_Error(tcl, "\"%s\" is %dx%d, not %dx%d", fileName, expected->width, expected->height, state->image->width, state->image->height);
-        pntr_unload_image(expected);
         return TCL_ERROR;
     }
-    pntr_unload_image(expected);
     return (different > 0) ? TCL_Error(tcl, "%d pixels differ from \"%s\"", different, fileName) : TCL_OK;
 }
 
