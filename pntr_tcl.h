@@ -156,6 +156,8 @@
  * - PNTR_TCL_MAX_IGNORED: The most areas that `assert image` can ignore. Defaults to 16.
  * - PNTR_TCL_MAX_IMAGES: The most images that `image load` can have loaded at once. Defaults to 256.
  * - PNTR_TCL_MAX_INT: The largest whole number that a command takes. Defaults to 1000000.
+ * - PNTR_TCL_MAX_SIZE: The widest and tallest that `size`, `scale` and `rotate`, and the
+ *   `-scale` and `-rotate` options of `image`, can make an image. Defaults to 16384.
  * - PNTR_TCL_MAX_THICKNESS: The thickest that lines can be. Defaults to 64.
  * - PNTR_TCL_MAX_ELLIPSE: The largest radius of an ellipse or a rounded corner. Defaults to 30000.
  * - PNTR_TCL_MAX_FONT_SIZE: The largest size of a TTF font. Defaults to 256.
@@ -189,6 +191,16 @@
      * which is far beyond any image, while keeping drawing fast.
      */
     #define PNTR_TCL_MAX_INT 1000000
+#endif
+
+#ifndef PNTR_TCL_MAX_SIZE
+    /**
+     * The widest and tallest that `size`, `scale` and `rotate`, and the `-scale` and `-rotate` options
+     * of `image`, can make an image, which is checked before anything is allocated. 16384x16384 is
+     * 1 GiB of pixels, the most that fits in pntr's limit of INT_MAX bytes as a power of two. Define it
+     * smaller where memory is tight, like in the browser.
+     */
+    #define PNTR_TCL_MAX_SIZE 16384
 #endif
 
 #ifndef PNTR_TCL_MAX_THICKNESS
@@ -1267,16 +1279,43 @@ static TCL_Result _pntr_tcl_direction(TCL* tcl, const char* text, bool* horizont
 }
 
 /**
- * Parses how far to rotate, in degrees.
+ * Fails unless the image can be the given size, up to PNTR_TCL_MAX_SIZE on each side.
  */
-static TCL_Result _pntr_tcl_degrees(TCL* tcl, const char* text, float* degrees) {
+static TCL_Result _pntr_tcl_check_size(TCL* tcl, int width, int height) {
+    if (width < 1 || height < 1 || width > PNTR_TCL_MAX_SIZE || height > PNTR_TCL_MAX_SIZE) {
+        return TCL_Error(tcl, "the size must be from 1x1 to %dx%d, not %dx%d", PNTR_TCL_MAX_SIZE, PNTR_TCL_MAX_SIZE, width, height);
+    }
+    return TCL_OK;
+}
+
+/**
+ * Fails when rotating the image would make it bigger than PNTR_TCL_MAX_SIZE, before pntr_image_rotate() allocates it,
+ * which this works out the size like. Right angles only swap the width and height.
+ */
+static TCL_Result _pntr_tcl_check_rotation(TCL* tcl, const pntr_image* image, float degrees) {
+    degrees = PNTR_FMODF(degrees, 360.0f);
+    degrees += (degrees < 0.0f) ? 360.0f : 0.0f;
+    if (PNTR_FMODF(degrees, 90.0f) == 0.0f) {
+        return TCL_OK;
+    }
+    float cosine = PNTR_FABSF(PNTR_COSF(degrees * PNTR_DEG2RAD));
+    float sine = PNTR_FABSF(PNTR_SINF(degrees * PNTR_DEG2RAD));
+    float width = (float)image->width * cosine + (float)image->height * sine;
+    float height = (float)image->width * sine + (float)image->height * cosine;
+    return _pntr_tcl_check_size(tcl, (int)PNTR_CEILF(width), (int)PNTR_CEILF(height));
+}
+
+/**
+ * Parses how far to rotate the image, in degrees, failing when it would be too big.
+ */
+static TCL_Result _pntr_tcl_degrees(TCL* tcl, const char* text, const pntr_image* image, float* degrees) {
     if (TCL_ParseFloat(tcl, text, degrees) != TCL_OK) {
         return TCL_ERROR;
     }
     if (!(*degrees >= -(float)PNTR_TCL_MAX_INT && *degrees <= (float)PNTR_TCL_MAX_INT)) {
         return TCL_Error(tcl, "degrees must be from -%d to %d", PNTR_TCL_MAX_INT, PNTR_TCL_MAX_INT);
     }
-    return TCL_OK;
+    return _pntr_tcl_check_rotation(tcl, image, *degrees);
 }
 
 /**
@@ -1289,8 +1328,8 @@ static TCL_Result _pntr_tcl_scaled_size(TCL* tcl, const char* text, const pntr_i
     }
     double width = (double)image->width * (double)factor;
     double height = (double)image->height * (double)factor;
-    if (!(width >= 1.0 && height >= 1.0 && width < (double)PNTR_TCL_MAX_INT + 1.0 && height < (double)PNTR_TCL_MAX_INT + 1.0)) {
-        return TCL_Error(tcl, "the scaled width and height must be from 1 to %d", PNTR_TCL_MAX_INT);
+    if (!(width >= 1.0 && height >= 1.0 && width < (double)PNTR_TCL_MAX_SIZE + 1.0 && height < (double)PNTR_TCL_MAX_SIZE + 1.0)) {
+        return TCL_Error(tcl, "the scaled width and height must be from 1 to %d", PNTR_TCL_MAX_SIZE);
     }
     size[0] = (int)width;
     size[1] = (int)height;
@@ -1358,7 +1397,7 @@ static TCL_Result _pntr_tcl_image_option(TCL* tcl, int argc, const char* argv[],
     }
     if (PNTR_TCL_STRCMP(option, "-rotate") == 0) {
         float degrees;
-        return (_pntr_tcl_degrees(tcl, values[0], &degrees) != TCL_OK) ? TCL_ERROR :
+        return (_pntr_tcl_degrees(tcl, values[0], *image, &degrees) != TCL_OK) ? TCL_ERROR :
             _pntr_tcl_transformed(tcl, image, pntr_image_rotate(*image, degrees, smooth ? PNTR_FILTER_BILINEAR : PNTR_FILTER_NEARESTNEIGHBOR));
     }
     return pntr_tcl_get_color(tcl, values[0], tint);
@@ -1534,6 +1573,9 @@ static TCL_Result _pntr_tcl_size(TCL* tcl, int argc, const char* argv[], void* u
     if (v[0] <= 0 || v[1] <= 0) {
         return TCL_Error(tcl, "width and height must be positive");
     }
+    if (_pntr_tcl_check_size(tcl, v[0], v[1]) != TCL_OK) {
+        return TCL_ERROR;
+    }
 
     // The canvas is resized in place, so the image stays the same pointer.
     if (!pntr_image_resize_canvas(state->image, v[0], v[1], 0, 0, fill)) {
@@ -1593,7 +1635,7 @@ static TCL_Result _pntr_tcl_rotate(TCL* tcl, int argc, const char* argv[], void*
     pntr_tcl* state = (pntr_tcl*)userdata;
     float degrees = 0.0f;
     pntr_filter filter = PNTR_FILTER_NEARESTNEIGHBOR;
-    if (TCL_CheckArgs(tcl, argc, 1, 2, "rotate degrees ?smooth?") != TCL_OK || _pntr_tcl_degrees(tcl, argv[1], &degrees) != TCL_OK ||
+    if (TCL_CheckArgs(tcl, argc, 1, 2, "rotate degrees ?smooth?") != TCL_OK || _pntr_tcl_degrees(tcl, argv[1], state->image, &degrees) != TCL_OK ||
         (argc > 2 && _pntr_tcl_filter(tcl, argv[2], &filter) != TCL_OK)) {
         return TCL_ERROR;
     }
@@ -1618,6 +1660,9 @@ static TCL_Result _pntr_tcl_scale(TCL* tcl, int argc, const char* argv[], void* 
     }
     if (v[0] <= 0 || v[1] <= 0) {
         return TCL_Error(tcl, "width and height must be positive");
+    }
+    if (_pntr_tcl_check_size(tcl, v[0], v[1]) != TCL_OK) {
+        return TCL_ERROR;
     }
     pntr_filter filter = smooth ? _pntr_tcl_smooth_filter(state->image, v[0], v[1]) : PNTR_FILTER_NEARESTNEIGHBOR;
     return _pntr_tcl_adopt(tcl, state, pntr_image_resize(state->image, v[0], v[1], filter));

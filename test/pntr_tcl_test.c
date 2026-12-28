@@ -6,9 +6,12 @@
 #include <stdlib.h> // malloc()
 
 // Count what pntr allocates, which includes MicroTCL's memory, through pntr_load_memory().
+// The largest one is kept too, to check that sizes over the limit fail before the image is allocated.
 static int test_allocations = 0;
+static size_t test_largest_allocation = 0;
 static void* test_malloc(size_t size) {
     test_allocations++;
+    test_largest_allocation = (size > test_largest_allocation) ? size : test_largest_allocation;
     return malloc(size);
 }
 #define PNTR_MALLOC(size) test_malloc(size)
@@ -18,6 +21,8 @@ static void* test_malloc(size_t size) {
 #define PNTR_IMPLEMENTATION
 #include "pntr.h"
 
+// Small, so that images near the limit are quick to make.
+#define PNTR_TCL_MAX_SIZE 1024
 #include "../pntr_tcl.h"
 
 // Capture what `puts` writes, with `puts stderr` marked with a !.
@@ -506,7 +511,7 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -flip sideways"), false);
         STREQUALS(pntr_tcl_error(tcl), "expected horizontal, vertical or both but got \"sideways\"");
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -scale 0"), false);
-        STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1000000");
+        STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1024");
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -tint nope"), false);
         STREQUALS(pntr_tcl_error(tcl), "expected a color like red or #ff0000 but got \"nope\"");
         test_unload(tcl);
@@ -648,11 +653,11 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "scale smooth"), false);
         STREQUALS(pntr_tcl_error(tcl), "expected floating-point number but got \"smooth\"");
         EQUALS(pntr_tcl_eval(tcl, "scale 0"), false);
-        STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1000000");
+        STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1024");
         EQUALS(pntr_tcl_eval(tcl, "scale 0.01"), false);
-        STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1000000");
+        STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1024");
         EQUALS(pntr_tcl_eval(tcl, "scale 100000"), false);
-        STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1000000");
+        STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1024");
         EQUALS(pntr_tcl_eval(tcl, "scale 0 4"), false);
         STREQUALS(pntr_tcl_error(tcl), "width and height must be positive");
         EQUALS(pntr_tcl_eval(tcl, "scale 4 x"), false);
@@ -1070,6 +1075,45 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "arc 5 5 -1 0 90 red"), false);
         STREQUALS(pntr_tcl_error(tcl), "radius must be from 0 to 1000000");
         EQUALS(pntr_tcl_eval(tcl, "circle 10 10 1000000 red; fillcircle 10 10 1000000 red; line -1000000 -1000000 1000000 1000000 red 64"), true);
+        test_unload(tcl);
+    });
+
+    IT("PNTR_TCL_MAX_SIZE, checked before allocating", {
+        pntr_tcl* tcl = test_tcl();
+        EQUALS(pntr_tcl_eval(tcl, "size 1020 100; screenshot pntr_tcl_test_wide.png; size 1024 1024; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "1024 1024");
+
+        // Nothing as big as the image is allocated by the commands that fail.
+        test_largest_allocation = 0;
+        EQUALS(pntr_tcl_eval(tcl, "size 1025 10"), false);
+        STREQUALS(pntr_tcl_error(tcl), "the size must be from 1x1 to 1024x1024, not 1025x10");
+        EQUALS(pntr_tcl_eval(tcl, "size 10 1000000"), false);
+        STREQUALS(pntr_tcl_error(tcl), "the size must be from 1x1 to 1024x1024, not 10x1000000");
+        EQUALS(pntr_tcl_eval(tcl, "scale 1025 1024"), false);
+        STREQUALS(pntr_tcl_error(tcl), "the size must be from 1x1 to 1024x1024, not 1025x1024");
+        EQUALS(pntr_tcl_eval(tcl, "scale 1.01"), false);
+        STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1024");
+        EQUALS(pntr_tcl_eval(tcl, "rotate 45"), false);
+        STREQUALS(pntr_tcl_error(tcl), "the size must be from 1x1 to 1024x1024, not 1449x1449");
+        EQUALS(pntr_tcl_eval(tcl, "rotate -1 smooth"), false);
+        STREQUALS(pntr_tcl_error(tcl), "the size must be from 1x1 to 1024x1024, not 1042x1042");
+
+        // The options of image have the same limit.
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_wide.png 0 0 -scale 1.1"), false);
+        STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1024");
+        EQUALS(pntr_tcl_eval(tcl, "image load pntr_tcl_test_wide.png -rotate 5.6"), false);
+        STREQUALS(pntr_tcl_error(tcl), "the size must be from 1x1 to 1024x1024, not 1025x200");
+        EQUALS((test_largest_allocation < (size_t)1024 * 1024), true);
+        EQUALS(pntr_tcl_eval(tcl, "size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "1024 1024");
+
+        // Right angles keep the size, and so do sizes and turns that fit.
+        EQUALS(pntr_tcl_eval(tcl, "size 1024 512; rotate 90; rotate -270; rotate 180; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "1024 512");
+        EQUALS(pntr_tcl_eval(tcl, "size 600 600; rotate 45; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "849 849");
+        EQUALS(pntr_tcl_eval(tcl, "scale 1024 1024; size"), true);
+        STREQUALS(pntr_tcl_error(tcl), "1024 1024");
         test_unload(tcl);
     });
 })

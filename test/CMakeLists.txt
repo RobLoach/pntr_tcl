@@ -40,9 +40,13 @@ if (PNTR_TCL_BUILD_CLI)
     add_test(NAME pntr_tcl_cli_args COMMAND pntr_tcl_cli --size=4x4 resources/script_args.tcl -- "two words" gold WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     add_test(NAME pntr_tcl_cli_no_args COMMAND pntr_tcl_cli resources/script_no_args.tcl -- WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
-    # A size too big for an int fails, rather than wrapping around.
+    # A size too big for an int fails, rather than wrapping around, and so does one over PNTR_TCL_MAX_SIZE.
     add_test(NAME pntr_tcl_cli_size_overflow COMMAND pntr_tcl_cli --size=4294967297x10)
-    set_tests_properties(pntr_tcl_cli_size_overflow PROPERTIES PASS_REGULAR_EXPRESSION "--size must be like 200x100")
+    set_tests_properties(pntr_tcl_cli_size_overflow PROPERTIES PASS_REGULAR_EXPRESSION "--size must be from 1x1 to 16384x16384")
+    add_test(NAME pntr_tcl_cli_size_max COMMAND pntr_tcl_cli --size=10x16385)
+    set_tests_properties(pntr_tcl_cli_size_max PROPERTIES PASS_REGULAR_EXPRESSION "--size must be from 1x1 to 16384x16384")
+    add_test(NAME pntr_tcl_cli_size_format COMMAND pntr_tcl_cli --size=200)
+    set_tests_properties(pntr_tcl_cli_size_format PROPERTIES PASS_REGULAR_EXPRESSION "--size must be like 200x100")
 
     # A mistyped option fails, rather than being ignored.
     add_test(NAME pntr_tcl_cli_unknown_option COMMAND pntr_tcl_cli --sizee=20x10)
