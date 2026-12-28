@@ -744,6 +744,54 @@ MODULE(pntr_tcl, {
         test_unload(tcl);
     });
 
+    IT("clip", {
+        pntr_tcl* tcl = test_tcl();
+        EQUALS(pntr_tcl_eval(tcl, "clip"), true);
+        STREQUALS(pntr_tcl_error(tcl), "0 0 32 16");
+
+        // Drawing stays inside the clip, while clear still fills the whole image.
+        EQUALS(pntr_tcl_eval(tcl, "clip 2 2 4 4"), true);
+        STREQUALS(pntr_tcl_error(tcl), "2 2 4 4");
+        EQUALS(pntr_tcl_eval(tcl, "clear black; fillrect 0 0 32 16 blue; assert pixel 2 2 blue; assert pixel 5 5 blue; assert pixel 1 1 black; assert pixel 6 6 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear red; assert pixel 0 0 red"), true);
+
+        // It's kept within the image, and none clears it.
+        EQUALS(pntr_tcl_eval(tcl, "clip -5 -5 100 100"), true);
+        STREQUALS(pntr_tcl_error(tcl), "0 0 32 16");
+        EQUALS(pntr_tcl_eval(tcl, "clip 1 1 2 2; clip none"), true);
+        STREQUALS(pntr_tcl_error(tcl), "0 0 32 16");
+        EQUALS(pntr_tcl_eval(tcl, "clip 1 1 2 2; crop 0 0 8 8; clip"), true);
+        STREQUALS(pntr_tcl_error(tcl), "0 0 8 8");
+
+        EQUALS(pntr_tcl_eval(tcl, "clip 1 1 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"clip ?x y width height?, or clip none\"");
+        EQUALS(pntr_tcl_eval(tcl, "clip 0 0 -1 2"), false);
+        STREQUALS(pntr_tcl_error(tcl), "width and height must be positive");
+        EQUALS(pntr_tcl_eval(tcl, "clip 0 0 2 0"), false);
+        STREQUALS(pntr_tcl_error(tcl), "width and height must be positive");
+
+        // One that's outside fails, keeping the clip from before.
+        EQUALS(pntr_tcl_eval(tcl, "size 16 8; clip 1 1 2 2; clip 16 0 4 4"), false);
+        STREQUALS(pntr_tcl_error(tcl), "16 0 4 4 is outside of the 16x8 image");
+        EQUALS(pntr_tcl_eval(tcl, "clip 0 -4 4 4"), false);
+        STREQUALS(pntr_tcl_error(tcl), "0 -4 4 4 is outside of the 16x8 image");
+        EQUALS(pntr_tcl_eval(tcl, "clip"), true);
+        STREQUALS(pntr_tcl_error(tcl), "1 1 2 2");
+        EQUALS(pntr_tcl_eval(tcl, "clip 15 7 10 10"), true);
+        STREQUALS(pntr_tcl_error(tcl), "15 7 1 1");
+
+        // filter stays inside the clip, while flip doesn't.
+        EQUALS(pntr_tcl_eval(tcl, "clip none; clear white; clip 1 1 2 2; filter invert; assert pixel 0 0 white; assert pixel 1 1 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "filter replace black red; filter tint blue; assert pixel 0 0 white; flip; assert pixel 1 1 white; assert {[pixel 14 1] ne [pixel 0 0]}"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clip all"), false);
+
+        // Images, text and thick lines stay inside too.
+        EQUALS(pntr_tcl_eval(tcl, "clip none; size 8 8; clear red; screenshot pntr_tcl_test_clip.png; clear black; clip 2 2 4 4"), true);
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_clip.png 0 0; assert pixel 2 2 red; assert pixel 5 5 red; assert pixel 1 2 black; assert pixel 6 5 black"), true);
+        EQUALS(pntr_tcl_eval(tcl, "line 0 4 8 4 white 7; text 0 0 white WW; assert pixel 1 4 black; assert pixel 6 4 black; assert pixel 4 1 black; assert pixel 4 6 black; assert pixel 4 4 white"), true);
+        test_unload(tcl);
+    });
+
     IT("screenshot, assert image, ignore", {
         pntr_tcl* tcl = test_tcl();
         EQUALS(pntr_tcl_eval(tcl, "pixel 0 0 red; screenshot pntr_tcl_test.png; screenshot pntr_tcl_test_2x.png 2; assert image pntr_tcl_test.png"), true);
