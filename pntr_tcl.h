@@ -156,8 +156,8 @@
  * - PNTR_TCL_MAX_IGNORED: The most areas that `assert image` can ignore. Defaults to 16.
  * - PNTR_TCL_MAX_IMAGES: The most images that `image load` can have loaded at once. Defaults to 256.
  * - PNTR_TCL_MAX_INT: The largest whole number that a command takes. Defaults to 1000000.
- * - PNTR_TCL_MAX_SIZE: The widest and tallest that `size`, `scale` and `rotate`, and the
- *   `-scale` and `-rotate` options of `image`, can make an image. Defaults to 16384.
+ * - PNTR_TCL_MAX_SIZE: The widest and tallest that `size`, `scale`, `rotate`, a scaled
+ *   `screenshot`, and the `-scale` and `-rotate` options of `image` can make an image. Defaults to 16384.
  * - PNTR_TCL_MAX_THICKNESS: The thickest that lines can be. Defaults to 64.
  * - PNTR_TCL_MAX_ELLIPSE: The largest radius of an ellipse or a rounded corner. Defaults to 30000.
  * - PNTR_TCL_MAX_FONT_SIZE: The largest size of a TTF font. Defaults to 256.
@@ -195,8 +195,8 @@
 
 #ifndef PNTR_TCL_MAX_SIZE
     /**
-     * The widest and tallest that `size`, `scale` and `rotate`, and the `-scale` and `-rotate` options
-     * of `image`, can make an image, which is checked before anything is allocated. 16384x16384 is
+     * The widest and tallest that `size`, `scale`, `rotate`, a scaled `screenshot`, and the `-scale` and
+     * `-rotate` options of `image` can make an image, which is checked before anything is allocated. 16384x16384 is
      * 1 GiB of pixels, the most that fits in pntr's limit of INT_MAX bytes as a power of two. Define it
      * smaller where memory is tight, like in the browser.
      */
@@ -1780,6 +1780,10 @@ static TCL_Result _pntr_tcl_screenshot(TCL* tcl, int argc, const char* argv[], v
     }
     pntr_image* image = state->image;
     if (scale > 1) {
+        // Checked by dividing, as the scaled size could be too big for an int.
+        if (scale > PNTR_TCL_MAX_SIZE / image->width || scale > PNTR_TCL_MAX_SIZE / image->height) {
+            return TCL_Error(tcl, "the scaled width and height must be from 1 to %d", PNTR_TCL_MAX_SIZE);
+        }
         image = pntr_image_scale(state->image, (float)scale, (float)scale, PNTR_FILTER_NEARESTNEIGHBOR);
         if (image == NULL) {
             return TCL_Error(tcl, "couldn't scale the image");
