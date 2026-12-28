@@ -47,13 +47,16 @@ pntr_unload_tcl(tcl);
 | `bool pntr_tcl_eval(pntr_tcl* tcl, const char* script)` | Run a script. |
 | `bool pntr_tcl_eval_named(pntr_tcl* tcl, const char* script, const char* fileName)` | Run a script as if it were the file, so errors say where they are in it. |
 | `bool pntr_tcl_eval_file(pntr_tcl* tcl, const char* fileName)` | Run a script file. Files that it uses are relative to it. |
+| `bool pntr_tcl_eval_stdin(pntr_tcl* tcl)` | Run commands from stdin, each once it's complete, replying to each with a line. |
+| `bool pntr_tcl_set_args(pntr_tcl* tcl, const char* argv0, int argc, const char* const* argv)` | Set the scripts' `$argv0`, `$argv` and `$argc`. |
 | `const char* pntr_tcl_error(pntr_tcl* tcl)` | Get the last error, with where it is. |
 | `pntr_tcl* pntr_tcl_get(TCL* tcl)` | Get the `pntr_tcl` from within your own command. |
 | `TCL_Result pntr_tcl_get_color(TCL* tcl, const char* text, pntr_color* color)` | Parse a color, like `red` or `#ff0000`, in your own command. |
 | `TCL_Result pntr_tcl_get_int(TCL* tcl, const char* text, int* value)` | Parse a whole number in your own command. |
+| `char* pntr_tcl_path(pntr_tcl* tcl, const char* fileName)` | Get the path of a file given to your own command, relative to the script. Unload it with `pntr_unload_memory()`. |
 | `bool pntr_tcl_is_complete(const char* script)` | Whether a script is complete, with its braces, brackets and quotes closed, to read one a line at a time. |
 
-Add your own commands to `pntr_tcl::tcl` with MicroTCL's `TCL_CreateCommand()`, keeping their data in `pntr_tcl::userData`. The commands that change the image's size, `size`, `rotate`, `scale` and `crop`, change it in place, so `pntr_tcl::image` stays the same pointer. Change `pntr_tcl::image` to draw on another image, `pntr_tcl::font` to change the font of `text`, and set `pntr_tcl::update` to have `assert image` update reference images.
+Add your own commands to `pntr_tcl::tcl` with MicroTCL's `TCL_CreateCommand()`, keeping their data in `pntr_tcl::userData`. The commands that change the image's size, `size`, `rotate`, `scale` and `crop`, change it in place, so `pntr_tcl::image` stays the same pointer, and then call `pntr_tcl::resized` when it's set. Change `pntr_tcl::image` to draw on another image, `pntr_tcl::font` to change the font of `text`, and set `pntr_tcl::update` to have `assert image` update reference images.
 
 Define `PNTR_TCL_PUTS(tcl, text, length)` to send what `puts` prints somewhere other than stdout, and `PNTR_TCL_PUTS_ERROR(tcl, text, length)` for what `puts stderr` prints. MicroTCL's memory goes through pntr's, so `PNTR_MALLOC`, `PNTR_FREE` and `PNTR_MEMCPY` apply to it.
 
@@ -95,7 +98,7 @@ Along with the Tcl commands of MicroTCL, like `set`, `proc`, `foreach` and `expr
 | `image name x y ?options?` | Draw a loaded image. |
 | `image size name` | Get a loaded image's size as "width height". |
 | `image unload name` | Unload a loaded image, which otherwise happens with the interpreter. |
-| `size ?width height ?color??` | Get the image's size as "width height", or resize the canvas, keeping the image at the top left. |
+| `size ?width height ?color??` | Get the image's size as "width height", resizing the canvas first when given one, keeping the image at the top left. |
 | `flip ?direction?` | Mirror the image, `horizontal` by default, `vertical` or `both`. |
 | `rotate degrees ?smooth?` | Rotate the image clockwise, growing the canvas to fit it with blank corners, or swapping its width and height for a quarter turn. |
 | `scale factor ?smooth?`, `scale width height ?smooth?` | Stretch the image by a factor, like `2` or `0.5`, or to a size. |
@@ -145,7 +148,7 @@ printf 'clear red\nscreenshot red.png\n' | pntr_tcl
 pntr_tcl badge.tcl -- "Rob Loach" gold
 ```
 
-A file stops at its first error, saying where it is. From stdin, each command runs as soon as it's complete, and replies with a line, which is its result, or `error: stdin:3: ...` without stopping, so another program can drive it. One that's unfinished when the input ends fails, like in a file. Each script, or command from stdin, can run at most `--limit` commands, 1000000 unless it says otherwise, or 0 for no limit, so that one that never ends, like `while 1 {}`, fails rather than running forever. With `--update`, `assert image` saves the image as the reference. The arguments after `--` are the scripts' `$argv`, with `$argc` of them, like with Tcl's tclsh, so one script can draw many images, and `$argv0` is the first file. `exit ?code?` stops there, without running any more files or commands.
+A file stops at its first error, saying where it is. From stdin, each command runs as soon as it's complete, and replies with one line, which is its result, with newlines and backslashes escaped, or `error: stdin:3: ...` without stopping, so another program can drive it. One that's unfinished when the input ends fails, like in a file. Each script, or command from stdin, can run at most `--limit` commands, 1000000 unless it says otherwise, or 0 for no limit, so that one that never ends, like `while 1 {}`, fails rather than running forever. With `--update`, `assert image` saves the image as the reference. The arguments after `--` are the scripts' `$argv`, with `$argc` of them, like with Tcl's tclsh, so one script can draw many images, and `$argv0` is the first file. `exit ?code?` stops there, without running any more files or commands.
 
 ## Build
 

@@ -100,7 +100,7 @@
  * | `image name x y ?options?` | Draw a loaded image. |
  * | `image size name` | Get a loaded image's size as "width height". |
  * | `image unload name` | Unload a loaded image, which otherwise happens with the interpreter. |
- * | `size ?width height ?color??` | Get the image's size as "width height", or resize the canvas, keeping the image at the top left. |
+ * | `size ?width height ?color??` | Get the image's size as "width height", resizing the canvas first when given one, keeping the image at the top left. |
  * | `flip ?direction?` | Mirror the image, `horizontal` by default, `vertical` or `both`. |
  * | `rotate degrees ?smooth?` | Rotate the image clockwise, growing the canvas to fit it with blank corners, or swapping its width and height for a quarter turn. |
  * | `scale factor ?smooth?`, `scale width height ?smooth?` | Stretch the image by a factor, like `2` or `0.5`, or to a size. |
@@ -239,6 +239,7 @@ typedef struct pntr_tcl {
     pntr_font* font; /**< The font for the text command. When NULL, the default font is used. */
     void* userData; /**< Custom data, for the application's own commands. */
     bool update; /**< When true, `assert image` saves the image rather than comparing with it. */
+    void (*resized)(struct pntr_tcl* tcl); /**< Called after `size`, `scale`, `rotate` or `crop` resizes the image, for the application to keep up, or NULL. */
     const char* fileName; /**< The file being run, which the files it uses are relative to, or NULL. */
     pntr_font* defaultFont; /**< The default font, once loaded for the text command. */
     pntr_font* loadedFont; /**< The font loaded by the font command, which is unloaded with the interpreter. */
@@ -300,6 +301,43 @@ PNTR_API bool pntr_tcl_eval_named(pntr_tcl* tcl, const char* script, const char*
  *         returns TCL_Stop() ends the script successfully.
  */
 PNTR_API bool pntr_tcl_eval_file(pntr_tcl* tcl, const char* fileName);
+
+/**
+ * Evaluates commands from stdin until it ends, each once it's complete, so that another program can drive
+ * the script. Each replies with one line on stdout: its result, which can be empty, or `error: stdin:3: ...`
+ * without stopping. Backslashes, newlines and carriage returns in a reply are escaped, like `\n`.
+ *
+ * `puts` writes to stdout too, unless PNTR_TCL_PUTS or TCL_SetOutput() sends it elsewhere.
+ *
+ * @param tcl The interpreter.
+ *
+ * @return True when every command succeeded. A command that returns TCL_Stop() ends it, without a reply or
+ *         failing. False with PNTR_NO_STDIO.
+ */
+PNTR_API bool pntr_tcl_eval_stdin(pntr_tcl* tcl);
+
+/**
+ * Sets the scripts' arguments, `$argv0`, `$argv` and `$argc`, like Tcl's tclsh.
+ *
+ * @param tcl The interpreter.
+ * @param argv0 The name of the script, or of the program when there isn't one.
+ * @param argc How many arguments there are, without argv0.
+ * @param argv The arguments, which can be NULL when there are none.
+ *
+ * @return True on success, or false when out of memory.
+ */
+PNTR_API bool pntr_tcl_set_args(pntr_tcl* tcl, const char* argv0, int argc, const char* const* argv);
+
+/**
+ * Gets the path of a file that a command was given, relative to the script running, like the files that
+ * `image` and `source` use, or to the current directory when no script file is running.
+ *
+ * @param tcl The interpreter.
+ * @param fileName The file, as given to the command.
+ *
+ * @return The path, to unload with pntr_unload_memory(), or NULL when out of memory.
+ */
+PNTR_API char* pntr_tcl_path(pntr_tcl* tcl, const char* fileName);
 
 /**
  * Gets the last error, with where it is, like `face.tcl:3: invalid command name "nope"`.
@@ -381,6 +419,10 @@ PNTR_API bool pntr_tcl_is_complete(const char* script);
 #endif
 
 #include <string.h> // strcmp(), strlen(), memcpy()
+#ifndef PNTR_NO_STDIO
+    #include <stdio.h> // fgets(), printf()
+    #include <stdlib.h> // strtol()
+#endif
 
 #ifndef PNTR_TCL_PUTS
     #ifdef PNTR_NO_STDIO
@@ -1073,28 +1115,28 @@ static TCL_Result _pntr_tcl_textsize(TCL* tcl, int argc, const char* argv[], voi
     return TCL_SetResultFormat(tcl, "%d %d", size.x, size.y);
 }
 
-/**
- * Resolves a path relative to the directory of the file being run, like C's \#include. Free it with pntr_unload_memory().
- */
-static char* _pntr_tcl_path(pntr_tcl* state, const char* path) {
-    bool absolute = path[0] == '/' || path[0] == '\\' || (path[0] != '\0' && path[1] == ':');
+PNTR_API char* pntr_tcl_path(pntr_tcl* tcl, const char* fileName) {
+    if (tcl == NULL || fileName == NULL) {
+        return NULL;
+    }
+    bool absolute = fileName[0] == '/' || fileName[0] == '\\' || (fileName[0] != '\0' && fileName[1] == ':');
     size_t directory = 0;
-    if (state->fileName != NULL && !absolute) {
-        for (size_t i = 0; state->fileName[i] != '\0'; i++) {
-            if (state->fileName[i] == '/' || state->fileName[i] == '\\') {
+    if (tcl->fileName != NULL && !absolute) {
+        for (size_t i = 0; tcl->fileName[i] != '\0'; i++) {
+            if (tcl->fileName[i] == '/' || tcl->fileName[i] == '\\') {
                 directory = i + 1;
             }
         }
     }
-    size_t length = strlen(path);
-    char* resolved = (char*)pntr_load_memory(directory + length + 1);
-    if (resolved != NULL) {
+    size_t length = strlen(fileName);
+    char* path = (char*)pntr_load_memory(directory + length + 1);
+    if (path != NULL) {
         if (directory > 0) {
-            memcpy(resolved, state->fileName, directory);
+            memcpy(path, tcl->fileName, directory);
         }
-        memcpy(resolved + directory, path, length + 1);
+        memcpy(path + directory, fileName, length + 1);
     }
-    return resolved;
+    return path;
 }
 
 /**
@@ -1141,7 +1183,7 @@ static TCL_Result _pntr_tcl_font(TCL* tcl, int argc, const char* argv[], void* u
         if (!ttf && argc < 3) {
             return TCL_WrongArgs(tcl, "font file characters");
         }
-        char* path = _pntr_tcl_path(state, argv[1]);
+        char* path = pntr_tcl_path(state, argv[1]);
         if (path == NULL) {
             return TCL_Error(tcl, "out of memory");
         }
@@ -1308,7 +1350,7 @@ static TCL_Result _pntr_tcl_image_options(TCL* tcl, int argc, const char* argv[]
  * Loads an image file, relative to the script running, or fails and returns NULL.
  */
 static pntr_image* _pntr_tcl_load_image(TCL* tcl, pntr_tcl* state, const char* fileName) {
-    char* path = _pntr_tcl_path(state, fileName);
+    char* path = pntr_tcl_path(state, fileName);
     if (path == NULL) {
         TCL_Error(tcl, "out of memory");
         return NULL;
@@ -1428,6 +1470,15 @@ static TCL_Result _pntr_tcl_image(TCL* tcl, int argc, const char* argv[], void* 
 
 // Image
 
+/**
+ * Tells the application that a command resized the image.
+ */
+static void _pntr_tcl_resized(pntr_tcl* state) {
+    if (state->resized != NULL) {
+        state->resized(state);
+    }
+}
+
 static TCL_Result _pntr_tcl_size(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
     if (argc == 1) {
@@ -1447,7 +1498,8 @@ static TCL_Result _pntr_tcl_size(TCL* tcl, int argc, const char* argv[], void* u
     if (!pntr_image_resize_canvas(state->image, v[0], v[1], 0, 0, fill)) {
         return TCL_Error(tcl, "couldn't resize to %dx%d", v[0], v[1]);
     }
-    return TCL_OK;
+    _pntr_tcl_resized(state);
+    return TCL_SetResultFormat(tcl, "%d %d", state->image->width, state->image->height);
 }
 
 /**
@@ -1468,6 +1520,7 @@ static TCL_Result _pntr_tcl_adopt(TCL* tcl, pntr_tcl* state, pntr_image* transfo
         memcpy(&PNTR_PIXEL(state->image, 0, y), &PNTR_PIXEL(transformed, 0, y), (size_t)transformed->width * sizeof(pntr_color));
     }
     pntr_unload_image(transformed);
+    _pntr_tcl_resized(state);
     return TCL_OK;
 }
 
@@ -1540,6 +1593,7 @@ static TCL_Result _pntr_tcl_crop(TCL* tcl, int argc, const char* argv[], void* u
     if (!pntr_image_crop(state->image, v[0], v[1], v[2], v[3])) {
         return TCL_Error(tcl, "couldn't crop to %dx%d", v[2], v[3]);
     }
+    _pntr_tcl_resized(state);
     return TCL_OK;
 }
 
@@ -1644,7 +1698,7 @@ static TCL_Result _pntr_tcl_screenshot(TCL* tcl, int argc, const char* argv[], v
             return TCL_Error(tcl, "couldn't scale the image");
         }
     }
-    char* path = _pntr_tcl_path(state, argv[1]);
+    char* path = pntr_tcl_path(state, argv[1]);
     bool saved = path != NULL && pntr_save_image(image, path);
     if (image != state->image) {
         pntr_unload_image(image);
@@ -1803,8 +1857,8 @@ static TCL_Result _pntr_tcl_assert_image(TCL* tcl, int argc, const char* argv[],
         (state->update && _pntr_tcl_check_image_type(tcl, argv[2]) != TCL_OK) || (argc > 4 && _pntr_tcl_check_image_type(tcl, argv[4]) != TCL_OK)) {
         return TCL_ERROR;
     }
-    char* fileName = _pntr_tcl_path(state, argv[2]);
-    char* diffFileName = (argc > 4) ? _pntr_tcl_path(state, argv[4]) : NULL;
+    char* fileName = pntr_tcl_path(state, argv[2]);
+    char* diffFileName = (argc > 4) ? pntr_tcl_path(state, argv[4]) : NULL;
     TCL_Result result = (fileName == NULL || (argc > 4 && diffFileName == NULL)) ? TCL_Error(tcl, "out of memory")
         : _pntr_tcl_compare_image(tcl, state, fileName, tolerance, diffFileName);
     pntr_unload_memory(fileName);
@@ -1888,7 +1942,7 @@ static TCL_Result _pntr_tcl_source(TCL* tcl, int argc, const char* argv[], void*
     if (TCL_CheckArgs(tcl, argc, 1, 1, "source fileName") != TCL_OK) {
         return TCL_ERROR;
     }
-    char* path = _pntr_tcl_path(state, argv[1]);
+    char* path = pntr_tcl_path(state, argv[1]);
     if (path == NULL) {
         return TCL_Error(tcl, "out of memory");
     }
@@ -2025,6 +2079,125 @@ PNTR_API bool pntr_tcl_eval_file(pntr_tcl* tcl, const char* fileName) {
         return false;
     }
     return _pntr_tcl_finish(tcl, _pntr_tcl_run_file(tcl, fileName), true);
+}
+
+#ifndef PNTR_NO_STDIO
+/**
+ * Writes the interpreter's result as the end of a line of stdout, escaped so that it's only one line.
+ */
+static void _pntr_tcl_reply(pntr_tcl* tcl) {
+    for (const char* c = TCL_GetResult(tcl->tcl); *c != '\0'; c++) {
+        switch (*c) {
+            case '\\': fputs("\\\\", stdout); break;
+            case '\n': fputs("\\n", stdout); break;
+            case '\r': fputs("\\r", stdout); break;
+            default: putchar(*c); break;
+        }
+    }
+    putchar('\n');
+    fflush(stdout);
+}
+
+/**
+ * Evaluates a command from stdin, which starts on the line, and replies to it.
+ */
+static TCL_Result _pntr_tcl_run_command(pntr_tcl* tcl, const char* command, int line) {
+    // Named by the line it starts on, so an error says where it is in stdin, even from a procedure
+    // defined by an earlier command. One in a sourced file says where it is in that.
+    char name[32];
+    snprintf(name, sizeof(name), "stdin:%d", line);
+    TCL_Result result = TCL_EvalNamed(tcl->tcl, command, name);
+    if (result == TCL_STOP) {
+        return result;
+    }
+    if (result != TCL_OK && result != TCL_RETURN) {
+        int errorLine = TCL_GetErrorLine(tcl->tcl);
+        const char* errorName = TCL_GetErrorName(tcl->tcl);
+        if (errorLine <= 0 || errorName[0] == '\0') {
+            printf("error: %s: ", name);
+        }
+        else if (strncmp(errorName, "stdin:", 6) == 0) {
+            printf("error: stdin:%ld: ", strtol(errorName + 6, NULL, 10) + errorLine - 1);
+        }
+        else {
+            printf("error: %s:%d: ", errorName, errorLine);
+        }
+        result = TCL_ERROR;
+    }
+    _pntr_tcl_reply(tcl);
+    return result;
+}
+#endif
+
+PNTR_API bool pntr_tcl_eval_stdin(pntr_tcl* tcl) {
+#ifdef PNTR_NO_STDIO
+    (void)tcl;
+    pntr_set_error(PNTR_ERROR_NOT_SUPPORTED);
+    return false;
+#else
+    size_t length = 0;
+    size_t capacity = 4096;
+    char* command = (tcl != NULL) ? (char*)pntr_load_memory(capacity) : NULL;
+    if (command == NULL) {
+        return false;
+    }
+    command[0] = '\0';
+    bool succeeded = true;
+    char line[4096];
+    int lines = 0;
+    int start = 1;
+    TCL_Result result = TCL_OK;
+    for (bool ended = false; !ended && result != TCL_STOP;) {
+        // A command that's unfinished when the input ends still runs, to fail with what it's missing.
+        ended = fgets(line, sizeof(line), stdin) == NULL;
+        if (ended && length == 0) {
+            break;
+        }
+        size_t lineLength = ended ? 0 : strlen(line);
+        if (length + lineLength + 1 > capacity) {
+            capacity = (length + lineLength + 1) * 2;
+            char* grown = (char*)pntr_load_memory(capacity);
+            if (grown == NULL) {
+                succeeded = false;
+                break;
+            }
+            memcpy(grown, command, length);
+            pntr_unload_memory(command);
+            command = grown;
+        }
+        memcpy(command + length, line, lineLength);
+        length += lineLength;
+        command[length] = '\0';
+
+        // A line longer than the buffer comes in pieces, so it's only counted, and run, once it ends.
+        if (lineLength == sizeof(line) - 1 && line[lineLength - 1] != '\n') {
+            continue;
+        }
+        lines++;
+        if (!ended && !pntr_tcl_is_complete(command)) {
+            continue;
+        }
+
+        result = _pntr_tcl_run_command(tcl, command, start);
+        succeeded = succeeded && result != TCL_ERROR;
+        length = 0;
+        command[0] = '\0';
+        start = lines + 1;
+    }
+    pntr_unload_memory(command);
+    return succeeded;
+#endif
+}
+
+PNTR_API bool pntr_tcl_set_args(pntr_tcl* tcl, const char* argv0, int argc, const char* const* argv) {
+    if (tcl == NULL || argv0 == NULL || argc < 0 || (argc > 0 && argv == NULL)) {
+        return false;
+    }
+    char* list = TCL_MergeList(argc, argv);
+    bool set = list != NULL && TCL_SetVar(tcl->tcl, "argv0", argv0) == TCL_OK && TCL_SetVar(tcl->tcl, "argv", list) == TCL_OK &&
+        TCL_SetVarInt(tcl->tcl, "argc", argc) == TCL_OK;
+    TCL_Free(list);
+    return set;
 }
 
 PNTR_API bool pntr_tcl_is_complete(const char* script) {

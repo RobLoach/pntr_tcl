@@ -56,6 +56,10 @@ if (PNTR_TCL_BUILD_CLI)
         add_test(NAME pntr_tcl_cli_stdin COMMAND sh -c "printf 'clear red\\nputs [size]\\nassert pixel 0 0 white\\nproc twice {n} {\\n    expr {$n * 2}\\n}\\ntwice 21\\n' | $<TARGET_FILE:pntr_tcl_cli>")
         set_tests_properties(pntr_tcl_cli_stdin PROPERTIES PASS_REGULAR_EXPRESSION "^\n256 256\n\nerror: stdin:3: pixel 0 0 is #e62937ff, not white\n\n42\n$")
 
+        # Each reply is one line, with newlines and backslashes escaped, and return isn't an error.
+        add_test(NAME pntr_tcl_cli_stdin_replies COMMAND sh -c "printf 'set x \"a\\\\nb\\\\\\\\c\"\\nerror \"bad\\\\nthing\"\\nreturn 5\\n' | $<TARGET_FILE:pntr_tcl_cli>")
+        set_tests_properties(pntr_tcl_cli_stdin_replies PROPERTIES PASS_REGULAR_EXPRESSION "^a\\\\nb\\\\\\\\c\nerror: stdin:2: bad\\\\nthing\n5\n$")
+
         # A command that's unfinished when the input ends fails, saying what it's missing.
         add_test(NAME pntr_tcl_cli_stdin_unfinished COMMAND sh -c "printf 'size\\nproc f {} {\\n    size\\n' | $<TARGET_FILE:pntr_tcl_cli>; echo \"exit $?\"")
         set_tests_properties(pntr_tcl_cli_stdin_unfinished PROPERTIES PASS_REGULAR_EXPRESSION "^256 256\nerror: stdin:2: missing close-brace\nexit 1\n$")

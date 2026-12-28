@@ -74,6 +74,16 @@ static TCL_Result test_exit(TCL* tcl, int argc, const char* argv[], void* userda
     return TCL_Stop(tcl);
 }
 
+/**
+ * Counts the times that the image is resized, checking that it already has its new size.
+ */
+static int test_resizes = 0;
+static int test_resized_width = 0;
+static void test_resized(pntr_tcl* tcl) {
+    test_resizes++;
+    test_resized_width = tcl->image->width;
+}
+
 MODULE(pntr_tcl, {
     IT("pntr_load_tcl(), pntr_unload_tcl()", {
         EQUALS(pntr_load_tcl(NULL), NULL);
@@ -841,6 +851,66 @@ MODULE(pntr_tcl, {
         EQUALS(TCL_CreateCommand(tcl->tcl, "width", test_width, NULL, NULL), TCL_OK);
         EQUALS(pntr_tcl_eval(tcl, "expr {[width] * 2}"), true);
         STREQUALS(pntr_tcl_error(tcl), "64");
+        test_unload(tcl);
+    });
+
+    IT("pntr_tcl::resized", {
+        pntr_tcl* tcl = test_tcl();
+        EQUALS(pntr_tcl_eval(tcl, "size 16 8"), true);
+        STREQUALS(pntr_tcl_error(tcl), "16 8");
+        tcl->resized = test_resized;
+        test_resizes = 0;
+        EQUALS(pntr_tcl_eval(tcl, "size 20 10"), true);
+        EQUALS(test_resizes, 1);
+        EQUALS(test_resized_width, 20);
+        EQUALS(pntr_tcl_eval(tcl, "scale 2"), true);
+        EQUALS(test_resized_width, 40);
+        EQUALS(pntr_tcl_eval(tcl, "rotate 90"), true);
+        EQUALS(test_resized_width, 20);
+        EQUALS(pntr_tcl_eval(tcl, "crop 0 0 5 5"), true);
+        EQUALS(test_resized_width, 5);
+        EQUALS(test_resizes, 4);
+
+        // Not when nothing is resized.
+        EQUALS(pntr_tcl_eval(tcl, "size; flip; clear red"), true);
+        EQUALS(pntr_tcl_eval(tcl, "size 0 1"), false);
+        EQUALS(pntr_tcl_eval(tcl, "crop 0 0 50 50"), false);
+        EQUALS(test_resizes, 4);
+        test_unload(tcl);
+    });
+
+    IT("pntr_tcl_path()", {
+        pntr_tcl* tcl = test_tcl();
+        char* path = pntr_tcl_path(tcl, "a.png");
+        STREQUALS(path, "a.png");
+        pntr_unload_memory(path);
+        tcl->fileName = "scripts/face.tcl";
+        path = pntr_tcl_path(tcl, "a.png");
+        STREQUALS(path, "scripts/a.png");
+        pntr_unload_memory(path);
+        path = pntr_tcl_path(tcl, "/tmp/a.png");
+        STREQUALS(path, "/tmp/a.png");
+        pntr_unload_memory(path);
+        tcl->fileName = NULL;
+        EQUALS(pntr_tcl_path(tcl, NULL), NULL);
+        EQUALS(pntr_tcl_path(NULL, "a.png"), NULL);
+        test_unload(tcl);
+    });
+
+    IT("pntr_tcl_set_args()", {
+        pntr_tcl* tcl = test_tcl();
+        const char* args[2];
+        args[0] = "two words";
+        args[1] = "gold";
+        EQUALS(pntr_tcl_set_args(tcl, "face.tcl", 2, args), true);
+        EQUALS(pntr_tcl_eval(tcl, "list $argv0 $argc [lindex $argv 0] [lindex $argv 1]"), true);
+        STREQUALS(pntr_tcl_error(tcl), "face.tcl 2 {two words} gold");
+        EQUALS(pntr_tcl_set_args(tcl, "face.tcl", 0, NULL), true);
+        EQUALS(pntr_tcl_eval(tcl, "list $argc $argv"), true);
+        STREQUALS(pntr_tcl_error(tcl), "0 {}");
+        EQUALS(pntr_tcl_set_args(tcl, NULL, 0, NULL), false);
+        EQUALS(pntr_tcl_set_args(tcl, "face.tcl", 1, NULL), false);
+        EQUALS(pntr_tcl_set_args(NULL, "face.tcl", 0, NULL), false);
         test_unload(tcl);
     });
 

@@ -23,9 +23,9 @@
  *     printf 'clear red\nscreenshot red.png\n' | pntr_tcl
  *     pntr_tcl badge.tcl -- "Rob Loach" gold
  */
-#include <stdio.h> // fgets(), fprintf()
-#include <stdlib.h> // strtol(), malloc()
-#include <string.h> // strncmp(), memcpy()
+#include <stdio.h> // fprintf()
+#include <stdlib.h> // strtol()
+#include <string.h> // strncmp()
 
 #define PNTR_ENABLE_DEFAULT_FONT
 #define PNTR_ENABLE_TTF
@@ -59,83 +59,6 @@ static TCL_Result command_exit(TCL* tcl, int argc, const char* argv[], void* use
     state->exited = true;
     state->code = code;
     return TCL_Stop(tcl);
-}
-
-/**
- * Runs the commands from stdin, each once it's complete, replying to each with a line.
- *
- * @return False if any command failed.
- */
-static bool run_stdin(pntr_tcl* tcl, const exit_state* state) {
-    bool succeeded = true;
-    char line[4096];
-    size_t length = 0;
-    size_t capacity = 4096;
-    char* command = (char*)malloc(capacity);
-    if (command == NULL) {
-        return false;
-    }
-    command[0] = '\0';
-    int lines = 0;
-    int start = 1;
-    bool ended = false;
-    while (!ended && !state->exited) {
-        // A command that's unfinished when the input ends still runs, to fail with what it's missing.
-        ended = fgets(line, sizeof(line), stdin) == NULL;
-        if (ended && length == 0) {
-            break;
-        }
-        size_t lineLength = ended ? 0 : strlen(line);
-        if (length + lineLength + 1 > capacity) {
-            capacity = (length + lineLength + 1) * 2;
-            char* grown = (char*)realloc(command, capacity);
-            if (grown == NULL) {
-                succeeded = false;
-                break;
-            }
-            command = grown;
-        }
-        memcpy(command + length, line, lineLength);
-        length += lineLength;
-        command[length] = '\0';
-
-        // A line longer than the buffer comes in pieces, so it's only counted, and run, once it ends.
-        if (lineLength == sizeof(line) - 1 && line[lineLength - 1] != '\n') {
-            continue;
-        }
-        lines++;
-        if (!ended && !pntr_tcl_is_complete(command)) {
-            continue;
-        }
-
-        // Each command is named by the line it starts on, so an error says where it is in stdin, even
-        // from a procedure defined by an earlier command. One in a sourced file says where it is in that.
-        char name[32];
-        snprintf(name, sizeof(name), "stdin:%d", start);
-        if (TCL_EvalNamed(tcl->tcl, command, name) == TCL_OK) {
-            printf("%s\n", TCL_GetResult(tcl->tcl));
-        }
-        else if (!state->exited) {
-            succeeded = false;
-            int errorLine = TCL_GetErrorLine(tcl->tcl);
-            const char* errorName = TCL_GetErrorName(tcl->tcl);
-            if (errorLine <= 0 || errorName[0] == '\0') {
-                printf("error: stdin:%d: %s\n", start, TCL_GetResult(tcl->tcl));
-            }
-            else if (strncmp(errorName, "stdin:", 6) == 0) {
-                printf("error: stdin:%ld: %s\n", strtol(errorName + 6, NULL, 10) + errorLine - 1, TCL_GetResult(tcl->tcl));
-            }
-            else {
-                printf("error: %s:%d: %s\n", errorName, errorLine, TCL_GetResult(tcl->tcl));
-            }
-        }
-        fflush(stdout);
-        length = 0;
-        command[0] = '\0';
-        start = lines + 1;
-    }
-    free(command);
-    return succeeded;
 }
 
 int main(int argc, char* argv[]) {
@@ -206,18 +129,12 @@ int main(int argc, char* argv[]) {
         }
     }
     int count = (last < argc) ? argc - last - 1 : 0;
-    char* args = TCL_MergeList(count, (const char* const*)argv + last + 1);
-    if (args == NULL || TCL_CreateCommand(tcl->tcl, "exit", command_exit, &state, NULL) != TCL_OK) {
-        TCL_Free(args);
+    if (!pntr_tcl_set_args(tcl, first, count, (const char* const*)argv + last + 1) || TCL_CreateCommand(tcl->tcl, "exit", command_exit, &state, NULL) != TCL_OK) {
         fprintf(stderr, "pntr_tcl: out of memory\n");
         pntr_unload_tcl(tcl);
         pntr_unload_image(image);
         return 1;
     }
-    TCL_SetVar(tcl->tcl, "argv0", first);
-    TCL_SetVar(tcl->tcl, "argv", args);
-    TCL_Free(args);
-    TCL_SetVarInt(tcl->tcl, "argc", count);
 
     bool succeeded = true;
     if (files > 0) {
@@ -228,7 +145,7 @@ int main(int argc, char* argv[]) {
         }
     }
     else {
-        succeeded = run_stdin(tcl, &state);
+        succeeded = pntr_tcl_eval_stdin(tcl);
     }
 
     if (!succeeded && files > 0) {
