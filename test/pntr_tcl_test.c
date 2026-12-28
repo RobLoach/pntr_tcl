@@ -437,6 +437,11 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -tint blue; assert pixel 2 0 blue; assert pixel 0 1 black"), true);
         EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -scale 4 -smooth; assert pixel 0 0 red; assert pixel 15 7 black"), true);
 
+        // Shrinking smoothly averages every pixel, like scale: an 8x8 with one black column is an eighth darker.
+        EQUALS(pntr_tcl_eval(tcl, "size 8 8; clear white; fillrect 4 0 1 8 black; screenshot pntr_tcl_test_shrink.png; scale 0.125 smooth; set expected [pixel 0 0]; size 32 16; clear red"), true);
+        EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_shrink.png 0 0 -scale 0.125 -smooth; assert pixel 0 0 $expected; assert pixel 0 0 #dfdfdf 1"), true);
+        EQUALS(pntr_tcl_eval(tcl, "image [image load pntr_tcl_test_shrink.png] 1 0 -scale 0.125 -smooth; assert pixel 1 0 $expected"), true);
+
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -spin 2"), false);
         STREQUALS(pntr_tcl_error(tcl), "unknown option \"-spin\", use -rect, -flip, -scale, -rotate, -tint or -smooth");
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -rect 0 0 2"), false);
