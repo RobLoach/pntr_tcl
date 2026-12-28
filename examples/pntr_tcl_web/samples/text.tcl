@@ -8,11 +8,11 @@ foreach size {16 24 32 48} {
     incr y [expr {$size + 8}]
 }
 
-# textsize says how big text is, to center it.
+# -align center puts the middle of the text at x, and textsize says how big it is.
 font tuffy.ttf 20
 set message "Centered!"
 lassign [textsize $message] w h
 lassign [size] width height
 fillrect 0 [expr {$height - $h - 16}] $width [expr {$h + 16}] #89b4fa
-text [expr {($width - $w) / 2}] [expr {$height - $h - 8}] #1e1e2e $message
+text [expr {$width / 2}] [expr {$height - $h - 8}] #1e1e2e $message -align center
 font default
