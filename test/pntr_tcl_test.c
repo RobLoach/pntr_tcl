@@ -230,7 +230,7 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "curve 0 0 1 1 2 2 3 red"), false);
         STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"curve x1 y1 cx1 cy1 cx2 cy2 x2 y2 color ?thickness?\"");
         EQUALS(pntr_tcl_eval(tcl, "curve 0 0 1 1 2 2 3 3 red 0"), false);
-        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64");
+        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64 but got \"0\"");
         test_unload(tcl);
     });
 
@@ -253,7 +253,7 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "spline red 0 0"), false);
         STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"spline color ?thickness? x1 y1 x2 y2 ...\"");
         EQUALS(pntr_tcl_eval(tcl, "spline red 65 0 0 1 1"), false);
-        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64");
+        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64 but got \"65\"");
         EQUALS(pntr_tcl_eval(tcl, "fillspline red 0 0 1 1"), false);
         STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"fillspline color x1 y1 x2 y2 x3 y3 ...\"");
         test_unload(tcl);
@@ -285,7 +285,7 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "polyline red {0 0 1 x}"), false);
         STREQUALS(pntr_tcl_error(tcl), "expected integer but got \"x\"");
         EQUALS(pntr_tcl_eval(tcl, "polyline red {65 0 0 1 1}"), false);
-        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64");
+        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64 but got \"65\"");
         EQUALS(pntr_tcl_eval(tcl, "polyline red \"{0 0\""), false);
         EQUALS(pntr_tcl_eval(tcl, "fillpolygon red {0 0 1 1 2 2 3}"), false);
         STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"fillpolygon color x1 y1 x2 y2 x3 y3 ...\"");
@@ -450,7 +450,7 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "clear black; text 32 0 white \"Hi\\na\" -align right; screenshot pntr_tcl_test_text.png; clear black; text 16 0 white Hi; text 24 8 white a; assert image pntr_tcl_test_text.png"), true);
 
         EQUALS(pntr_tcl_eval(tcl, "text 0 0 white Hi -align middle"), false);
-        STREQUALS(pntr_tcl_error(tcl), "expected left, center or right but got \"middle\"");
+        STREQUALS(pntr_tcl_error(tcl), "bad alignment \"middle\": must be left, center, or right");
         EQUALS(pntr_tcl_eval(tcl, "text 0 0 white Hi -size 2"), false);
         STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"text x y color text ?-align left|center|right?\"");
         EQUALS(pntr_tcl_eval(tcl, "text 0 0 white Hi -align"), false);
@@ -480,9 +480,9 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "font missing.ttf"), false);
         STREQUALS(pntr_tcl_error(tcl), "couldn't load \"missing.ttf\"");
         EQUALS(pntr_tcl_eval(tcl, "font resources/tuffy.ttf 0"), false);
-        STREQUALS(pntr_tcl_error(tcl), "font size must be from 1 to 256");
+        STREQUALS(pntr_tcl_error(tcl), "font size must be from 1 to 256 but got \"0\"");
         EQUALS(pntr_tcl_eval(tcl, "font resources/tuffy.ttf 257"), false);
-        STREQUALS(pntr_tcl_error(tcl), "font size must be from 1 to 256");
+        STREQUALS(pntr_tcl_error(tcl), "font size must be from 1 to 256 but got \"257\"");
         EQUALS(pntr_tcl_eval(tcl, "font resources/font.png"), false);
         test_unload(tcl);
     });
@@ -534,10 +534,14 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -tint blue; assert pixel 2 0 blue; assert pixel 0 1 black"), true);
         EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -scale 4 -smooth; assert pixel 0 0 red; assert pixel 15 7 black"), true);
 
+        // The start of an option works too, when it's the only one.
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -scale 4 -smooth; set expected [pixel 3 0]"), true);
+        EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -sm -sc 4; assert {[pixel 3 0] eq $expected && [pixel 3 0] ne \"#ff0000\"}"), true);
+
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -spin"), false);
-        STREQUALS(pntr_tcl_error(tcl), "unknown option \"-spin\", use -rect, -flip, -scale, -rotate, -tint or -smooth");
+        STREQUALS(pntr_tcl_error(tcl), "bad option \"-spin\": must be -rect, -flip, -scale, -rotate, -tint, or -smooth");
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -scale 16 8"), false);
-        STREQUALS(pntr_tcl_error(tcl), "unknown option \"8\", use -rect, -flip, -scale, -rotate, -tint or -smooth");
+        STREQUALS(pntr_tcl_error(tcl), "bad option \"8\": must be -rect, -flip, -scale, -rotate, -tint, or -smooth");
         EQUALS(pntr_tcl_eval(tcl, "image"), false);
         STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"image file x y ?options?, image name x y ?options?, image load file ?options?, image size name, or image unload name\"");
         EQUALS(pntr_tcl_eval(tcl, "clear black; image pntr_tcl_test_image.png 0 0 -tint red -tint blue; assert pixel 2 0 blue"), true);
@@ -548,7 +552,7 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "image [image load pntr_tcl_test_shrink.png] 1 0 -scale 0.125 -smooth; assert pixel 1 0 $expected"), true);
 
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -spin 2"), false);
-        STREQUALS(pntr_tcl_error(tcl), "unknown option \"-spin\", use -rect, -flip, -scale, -rotate, -tint or -smooth");
+        STREQUALS(pntr_tcl_error(tcl), "bad option \"-spin\": must be -rect, -flip, -scale, -rotate, -tint, or -smooth");
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -rect 0 0 2"), false);
         STREQUALS(pntr_tcl_error(tcl), "-rect needs x y width height");
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -scale"), false);
@@ -556,7 +560,7 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -rect 2 0 4 2"), false);
         STREQUALS(pntr_tcl_error(tcl), "2 0 4 2 is outside of the 4x2 image");
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -flip sideways"), false);
-        STREQUALS(pntr_tcl_error(tcl), "expected horizontal, vertical or both but got \"sideways\"");
+        STREQUALS(pntr_tcl_error(tcl), "bad direction \"sideways\": must be horizontal, vertical, or both");
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -scale 0"), false);
         STREQUALS(pntr_tcl_error(tcl), "the scaled width and height must be from 1 to 1024");
         EQUALS(pntr_tcl_eval(tcl, "image pntr_tcl_test_image.png 0 0 -tint nope"), false);
@@ -605,7 +609,7 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "image load pntr_tcl_test_missing.png"), false);
         STREQUALS(pntr_tcl_error(tcl), "couldn't load \"pntr_tcl_test_missing.png\"");
         EQUALS(pntr_tcl_eval(tcl, "image load pntr_tcl_test_load.png -spin 2"), false);
-        STREQUALS(pntr_tcl_error(tcl), "unknown option \"-spin\", use -rect, -flip, -scale, -rotate, -tint or -smooth");
+        STREQUALS(pntr_tcl_error(tcl), "bad option \"-spin\": must be -rect, -flip, -scale, -rotate, -tint, or -smooth");
         EQUALS(pntr_tcl_eval(tcl, "image load"), false);
         EQUALS(pntr_tcl_eval(tcl, "image unload"), false);
 
@@ -641,7 +645,7 @@ MODULE(pntr_tcl, {
         STREQUALS(pntr_tcl_error(tcl), "32 16");
         EQUALS(tcl->image, image);
         EQUALS(pntr_tcl_eval(tcl, "flip diagonal"), false);
-        STREQUALS(pntr_tcl_error(tcl), "expected horizontal, vertical or both but got \"diagonal\"");
+        STREQUALS(pntr_tcl_error(tcl), "bad direction \"diagonal\": must be horizontal, vertical, or both");
         EQUALS(pntr_tcl_eval(tcl, "flip both both"), false);
         STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"flip ?horizontal|vertical|both?\"");
         test_unload(tcl);
@@ -670,7 +674,7 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "rotate left"), false);
         STREQUALS(pntr_tcl_error(tcl), "expected floating-point number but got \"left\"");
         EQUALS(pntr_tcl_eval(tcl, "rotate 90 blurry"), false);
-        STREQUALS(pntr_tcl_error(tcl), "expected smooth but got \"blurry\"");
+        STREQUALS(pntr_tcl_error(tcl), "bad filter \"blurry\": must be smooth");
         EQUALS(pntr_tcl_eval(tcl, "rotate 1000001"), false);
         STREQUALS(pntr_tcl_error(tcl), "degrees must be from -1000000 to 1000000");
         test_unload(tcl);
@@ -756,9 +760,9 @@ MODULE(pntr_tcl, {
         STREQUALS(pntr_tcl_error(tcl), "40 3 is outside of the 32x16 image");
         EQUALS(pntr_tcl_eval(tcl, "assert pixel 2 3 white 255"), true);
         EQUALS(pntr_tcl_eval(tcl, "assert pixel 2 3 #ff0000 -1"), false);
-        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255");
+        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255 but got \"-1\"");
         EQUALS(pntr_tcl_eval(tcl, "assert pixel 2 3 #ff0000 256"), false);
-        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255");
+        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255 but got \"256\"");
         EQUALS(pntr_tcl_eval(tcl, "assert {[size] eq \"1 2\"}"), false);
         STREQUALS(pntr_tcl_error(tcl), "assertion failed: [size] eq \"1 2\"");
         EQUALS(pntr_tcl_eval(tcl, "assert {0} {should be true}"), false);
@@ -779,7 +783,7 @@ MODULE(pntr_tcl, {
         EQUALS(tcl->image, image);
 
         EQUALS(pntr_tcl_eval(tcl, "filter blur"), false);
-        STREQUALS(pntr_tcl_error(tcl), "unknown filter \"blur\", use grayscale, invert, tint, brightness, contrast, fade or replace");
+        STREQUALS(pntr_tcl_error(tcl), "bad filter \"blur\": must be grayscale, invert, tint, brightness, contrast, fade, or replace");
         EQUALS(pntr_tcl_eval(tcl, "filter brightness 2"), false);
         STREQUALS(pntr_tcl_error(tcl), "amount must be from -1 to 1");
         EQUALS(pntr_tcl_eval(tcl, "filter brightness"), false);
@@ -901,9 +905,9 @@ MODULE(pntr_tcl, {
         STREQUALS(pntr_tcl_error(tcl), "width and height must be positive");
         EQUALS(tcl->ignoredCount, 0);
         EQUALS(pntr_tcl_eval(tcl, "assert image pntr_tcl_test.png -1"), false);
-        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255");
+        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255 but got \"-1\"");
         EQUALS(pntr_tcl_eval(tcl, "assert image pntr_tcl_test.png 256"), false);
-        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255");
+        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255 but got \"256\"");
         EQUALS(pntr_tcl_eval(tcl, "assert image pntr_tcl_test_missing.png"), false);
         STREQUALS(pntr_tcl_error(tcl), "couldn't load \"pntr_tcl_test_missing.png\"");
 
@@ -1205,7 +1209,7 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_get_int(tcl->tcl, "5000000000", &value), TCL_ERROR);
         EQUALS(pntr_tcl_get_int(tcl->tcl, "1000000", &value), TCL_OK);
         EQUALS(pntr_tcl_get_int(tcl->tcl, "1000001", &value), TCL_ERROR);
-        STREQUALS(TCL_GetResult(tcl->tcl), "expected a number from -1000000 to 1000000 but got \"1000001\"");
+        STREQUALS(TCL_GetResult(tcl->tcl), "expected integer from -1000000 to 1000000 but got \"1000001\"");
 
         // Short hex, and pntr's other names.
         EQUALS(pntr_tcl_get_color(tcl->tcl, "#f00", &color), TCL_OK);
@@ -1238,9 +1242,9 @@ MODULE(pntr_tcl, {
     IT("limits, so drawing stays fast", {
         pntr_tcl* tcl = test_tcl();
         EQUALS(pntr_tcl_eval(tcl, "line 0 0 5 5 red 65"), false);
-        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64");
+        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64 but got \"65\"");
         EQUALS(pntr_tcl_eval(tcl, "polyline red 0 0 0 5 5"), false);
-        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64");
+        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64 but got \"0\"");
         EQUALS(pntr_tcl_eval(tcl, "ellipse 5 5 30001 5 red"), false);
         STREQUALS(pntr_tcl_error(tcl), "an ellipse's radii must be from 0 to 30000");
         EQUALS(pntr_tcl_eval(tcl, "roundrect 0 0 10 10 30001 red"), false);

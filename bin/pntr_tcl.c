@@ -49,12 +49,9 @@ typedef struct exit_state {
 static TCL_Result command_exit(TCL* tcl, int argc, const char* argv[], void* userdata) {
     exit_state* state = (exit_state*)userdata;
     int code = 0;
-    if (TCL_CheckArgs(tcl, argc, 0, 1, "exit ?code?") != TCL_OK || (argc > 1 && pntr_tcl_get_int(tcl, argv[1], &code) != TCL_OK)) {
-        return TCL_ERROR;
-    }
     // The system only keeps the lowest 8 bits, so 256 would be a success.
-    if (code < 0 || code > 255) {
-        return TCL_Error(tcl, "exit code must be from 0 to 255");
+    if (TCL_CheckArgs(tcl, argc, 0, 1, "exit ?code?") != TCL_OK || (argc > 1 && TCL_ParseIntRange(tcl, argv[1], 0, 255, "exit code", &code) != TCL_OK)) {
+        return TCL_ERROR;
     }
     state->exited = true;
     state->code = code;
