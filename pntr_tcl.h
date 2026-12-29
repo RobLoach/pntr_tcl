@@ -568,16 +568,8 @@ static void _pntr_tcl_puts_error(TCL* tcl, const char* text, size_t length, void
 }
 
 PNTR_API TCL_Result pntr_tcl_get_int(TCL* tcl, const char* text, int* value) {
-    int number = 0;
-    if (TCL_ParseInt(tcl, text, &number) != TCL_OK) {
-        return TCL_ERROR;
-    }
     // Far beyond any image, while small enough that drawing with it can't overflow or run forever.
-    if (number > PNTR_TCL_MAX_INT || number < -PNTR_TCL_MAX_INT) {
-        return TCL_Error(tcl, "expected a number from -%d to %d but got \"%s\"", PNTR_TCL_MAX_INT, PNTR_TCL_MAX_INT, text);
-    }
-    *value = number;
-    return TCL_OK;
+    return TCL_ParseIntRange(tcl, text, -PNTR_TCL_MAX_INT, PNTR_TCL_MAX_INT, value);
 }
 
 static int _pntr_tcl_hex(char c) {
@@ -1185,18 +1177,17 @@ static TCL_Result _pntr_tcl_text(TCL* tcl, int argc, const char* argv[], void* u
     if (_pntr_tcl_ints(tcl, argv, 1, 2, v) != TCL_OK || pntr_tcl_get_color(tcl, argv[3], &color) != TCL_OK) {
         return TCL_ERROR;
     }
-    const char* name = (argc == 7) ? argv[6] : "left";
-    bool center = PNTR_TCL_STRCMP(name, "center") == 0;
-    bool right = PNTR_TCL_STRCMP(name, "right") == 0;
-    if (!center && !right && PNTR_TCL_STRCMP(name, "left") != 0) {
-        return TCL_Error(tcl, "expected left, center or right but got \"%s\"", name);
+    static const char* const names[] = {"left", "center", "right"};
+    static const pntr_text_align aligns[] = {PNTR_TEXT_ALIGN_LEFT, PNTR_TEXT_ALIGN_CENTER, PNTR_TEXT_ALIGN_RIGHT};
+    int align = 0;
+    if (argc == 7 && TCL_GetIndex(tcl, argv[6], names, 3, "alignment", &align) != TCL_OK) {
+        return TCL_ERROR;
     }
     pntr_font* font = _pntr_tcl_font_for_text(tcl, state);
     if (font == NULL) {
         return TCL_ERROR;
     }
-    pntr_text_align align = center ? PNTR_TEXT_ALIGN_CENTER : right ? PNTR_TEXT_ALIGN_RIGHT : PNTR_TEXT_ALIGN_LEFT;
-    pntr_draw_text_aligned(state->image, font, argv[4], v[0], v[1], align, color);
+    pntr_draw_text_aligned(state->image, font, argv[4], v[0], v[1], aligns[align], color);
     return TCL_OK;
 }
 
@@ -1301,10 +1292,14 @@ static pntr_filter _pntr_tcl_smooth_filter(pntr_image* image, int width, int hei
  * Parses which way to flip.
  */
 static TCL_Result _pntr_tcl_direction(TCL* tcl, const char* text, bool* horizontal, bool* vertical) {
-    bool both = PNTR_TCL_STRCMP(text, "both") == 0;
-    *horizontal = both || PNTR_TCL_STRCMP(text, "horizontal") == 0;
-    *vertical = both || PNTR_TCL_STRCMP(text, "vertical") == 0;
-    return (*horizontal || *vertical) ? TCL_OK : TCL_Error(tcl, "expected horizontal, vertical or both but got \"%s\"", text);
+    static const char* const names[] = {"horizontal", "vertical", "both"};
+    int direction = 0;
+    if (TCL_GetIndex(tcl, text, names, 3, "direction", &direction) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    *horizontal = direction != 1;
+    *vertical = direction != 0;
+    return TCL_OK;
 }
 
 /**
@@ -1391,45 +1386,68 @@ static TCL_Result _pntr_tcl_transformed(TCL* tcl, pntr_image** image, pntr_image
 }
 
 /**
- * Applies one of image's options to the image, consuming its arguments from argv[*i]. The image's pixels may be
- * shared with a loaded image, so they're replaced rather than changed.
+ * The options of image.
  */
-static TCL_Result _pntr_tcl_image_option(TCL* tcl, int argc, const char* argv[], int* i, pntr_image** image, pntr_color* tint, bool smooth) {
-    const char* option = argv[*i];
-    if (PNTR_TCL_STRCMP(option, "-rect") != 0 && PNTR_TCL_STRCMP(option, "-flip") != 0 && PNTR_TCL_STRCMP(option, "-scale") != 0 && PNTR_TCL_STRCMP(option, "-rotate") != 0 && PNTR_TCL_STRCMP(option, "-tint") != 0) {
-        return TCL_Error(tcl, "unknown option \"%s\", use -rect, -flip, -scale, -rotate, -tint or -smooth", option);
-    }
-    int needed = (PNTR_TCL_STRCMP(option, "-rect") == 0) ? 4 : 1;
-    if (*i + needed >= argc) {
-        return TCL_Error(tcl, "%s needs %s", option, (needed == 4) ? "x y width height" : "a value");
-    }
-    const char** values = argv + *i + 1;
-    *i += needed;
+enum {
+    _PNTR_TCL_IMAGE_RECT,
+    _PNTR_TCL_IMAGE_FLIP,
+    _PNTR_TCL_IMAGE_SCALE,
+    _PNTR_TCL_IMAGE_ROTATE,
+    _PNTR_TCL_IMAGE_TINT,
+    _PNTR_TCL_IMAGE_SMOOTH
+};
 
-    if (PNTR_TCL_STRCMP(option, "-rect") == 0) {
-        int v[4];
-        return (_pntr_tcl_area(tcl, values, 0, *image, v) != TCL_OK) ? TCL_ERROR :
-            _pntr_tcl_transformed(tcl, image, pntr_image_from_image(*image, v[0], v[1], v[2], v[3]));
+/**
+ * Finds the option at argv[*i], moving *i to the last of its values. Fails when it's missing any.
+ */
+static TCL_Result _pntr_tcl_get_image_option(TCL* tcl, int argc, const char* argv[], int* i, int* option) {
+    static const char* const names[] = {"-rect", "-flip", "-scale", "-rotate", "-tint", "-smooth"};
+    const char* name = argv[*i];
+    if (TCL_GetIndex(tcl, name, names, 6, "option", option) != TCL_OK) {
+        return TCL_ERROR;
     }
-    if (PNTR_TCL_STRCMP(option, "-flip") == 0) {
-        bool horizontal, vertical;
-        if (_pntr_tcl_direction(tcl, values[0], &horizontal, &vertical) != TCL_OK || _pntr_tcl_transformed(tcl, image, pntr_image_copy(*image)) != TCL_OK) {
-            return TCL_ERROR;
+    int needed = (*option == _PNTR_TCL_IMAGE_RECT) ? 4 : (*option == _PNTR_TCL_IMAGE_SMOOTH) ? 0 : 1;
+    if (*i + needed >= argc) {
+        return TCL_Error(tcl, "%s needs %s", name, (needed == 4) ? "x y width height" : "a value");
+    }
+    *i += needed;
+    return TCL_OK;
+}
+
+/**
+ * Applies one of image's options to the image. The image's pixels may be shared with a loaded image, so they're
+ * replaced rather than changed.
+ */
+static TCL_Result _pntr_tcl_image_option(TCL* tcl, int option, const char* values[], pntr_image** image, pntr_color* tint, bool smooth) {
+    switch (option) {
+        case _PNTR_TCL_IMAGE_RECT: {
+            int v[4];
+            return (_pntr_tcl_area(tcl, values, 0, *image, v) != TCL_OK) ? TCL_ERROR :
+                _pntr_tcl_transformed(tcl, image, pntr_image_from_image(*image, v[0], v[1], v[2], v[3]));
         }
-        pntr_image_flip(*image, horizontal, vertical);
-        return TCL_OK;
+        case _PNTR_TCL_IMAGE_FLIP: {
+            bool horizontal, vertical;
+            if (_pntr_tcl_direction(tcl, values[0], &horizontal, &vertical) != TCL_OK || _pntr_tcl_transformed(tcl, image, pntr_image_copy(*image)) != TCL_OK) {
+                return TCL_ERROR;
+            }
+            pntr_image_flip(*image, horizontal, vertical);
+            return TCL_OK;
+        }
+        case _PNTR_TCL_IMAGE_SCALE: {
+            int v[2];
+            return (_pntr_tcl_scaled_size(tcl, values[0], *image, v) != TCL_OK) ? TCL_ERROR :
+                _pntr_tcl_transformed(tcl, image, pntr_image_resize(*image, v[0], v[1], smooth ? _pntr_tcl_smooth_filter(*image, v[0], v[1]) : PNTR_FILTER_NEARESTNEIGHBOR));
+        }
+        case _PNTR_TCL_IMAGE_ROTATE: {
+            float degrees;
+            return (_pntr_tcl_degrees(tcl, values[0], *image, &degrees) != TCL_OK) ? TCL_ERROR :
+                _pntr_tcl_transformed(tcl, image, pntr_image_rotate(*image, degrees, smooth ? PNTR_FILTER_BILINEAR : PNTR_FILTER_NEARESTNEIGHBOR));
+        }
+        case _PNTR_TCL_IMAGE_TINT:
+            return pntr_tcl_get_color(tcl, values[0], tint);
+        default:
+            return TCL_OK;
     }
-    if (PNTR_TCL_STRCMP(option, "-scale") == 0) {
-        int v[2];
-        return (_pntr_tcl_scaled_size(tcl, values[0], *image, v) != TCL_OK) ? TCL_ERROR :
-            _pntr_tcl_transformed(tcl, image, pntr_image_resize(*image, v[0], v[1], smooth ? _pntr_tcl_smooth_filter(*image, v[0], v[1]) : PNTR_FILTER_NEARESTNEIGHBOR));
-    }
-    if (PNTR_TCL_STRCMP(option, "-rotate") == 0) {
-        float degrees;
-        return (_pntr_tcl_degrees(tcl, values[0], *image, &degrees) != TCL_OK) ? TCL_ERROR :
-            _pntr_tcl_transformed(tcl, image, pntr_image_rotate(*image, degrees, smooth ? PNTR_FILTER_BILINEAR : PNTR_FILTER_NEARESTNEIGHBOR));
-    }
-    return pntr_tcl_get_color(tcl, values[0], tint);
 }
 
 /**
@@ -1439,20 +1457,27 @@ static TCL_Result _pntr_tcl_image_option(TCL* tcl, int argc, const char* argv[],
  * @param tint Set to the color to tint the image with.
  */
 static TCL_Result _pntr_tcl_image_options(TCL* tcl, int argc, const char* argv[], int first, pntr_image** image, pntr_color* tint) {
+    TCL_Result result = TCL_OK;
+    int option = 0;
+    *tint = PNTR_WHITE;
+
     // -smooth applies to -scale and -rotate wherever it is.
     bool smooth = false;
-    for (int i = first; i < argc; i++) {
-        smooth = smooth || PNTR_TCL_STRCMP(argv[i], "-smooth") == 0;
+    for (int i = first; i < argc && result == TCL_OK; i++) {
+        result = _pntr_tcl_get_image_option(tcl, argc, argv, &i, &option);
+        smooth = smooth || option == _PNTR_TCL_IMAGE_SMOOTH;
     }
-
-    *tint = PNTR_WHITE;
-    for (int i = first; i < argc; i++) {
-        if (PNTR_TCL_STRCMP(argv[i], "-smooth") != 0 && _pntr_tcl_image_option(tcl, argc, argv, &i, image, tint, smooth) != TCL_OK) {
-            pntr_unload_image(*image);
-            return TCL_ERROR;
+    for (int i = first; i < argc && result == TCL_OK; i++) {
+        const char** values = argv + i + 1;
+        result = _pntr_tcl_get_image_option(tcl, argc, argv, &i, &option);
+        if (result == TCL_OK) {
+            result = _pntr_tcl_image_option(tcl, option, values, image, tint, smooth);
         }
     }
-    return TCL_OK;
+    if (result != TCL_OK) {
+        pntr_unload_image(*image);
+    }
+    return result;
 }
 
 /**
@@ -1718,65 +1743,44 @@ static TCL_Result _pntr_tcl_filter_command(TCL* tcl, int argc, const char* argv[
     if (TCL_CheckArgs(tcl, argc, 1, 3, usage) != TCL_OK) {
         return TCL_ERROR;
     }
-    const char* name = argv[1];
-    if (PNTR_TCL_STRCMP(name, "grayscale") == 0 || PNTR_TCL_STRCMP(name, "invert") == 0) {
-        if (argc != 2) {
-            return TCL_WrongArgs(tcl, usage);
-        }
-        if (name[0] == 'g') {
-            pntr_image_color_grayscale(image);
-        }
-        else {
-            pntr_image_color_invert(image);
-        }
-        return TCL_OK;
+    enum { GRAYSCALE, INVERT, TINT, BRIGHTNESS, CONTRAST, FADE, REPLACE };
+    static const char* const names[] = {"grayscale", "invert", "tint", "brightness", "contrast", "fade", "replace"};
+    int filter = 0;
+    if (TCL_GetIndex(tcl, argv[1], names, 7, "filter", &filter) != TCL_OK) {
+        return TCL_ERROR;
+    }
+    int needed = (filter == GRAYSCALE || filter == INVERT) ? 0 : (filter == REPLACE) ? 2 : 1;
+    if (argc != 2 + needed) {
+        return TCL_WrongArgs(tcl, usage);
     }
 
-    // tint and replace take colors.
+    // tint and replace take colors, and the others an amount.
     pntr_color colors[2];
-    if (PNTR_TCL_STRCMP(name, "tint") == 0 || PNTR_TCL_STRCMP(name, "replace") == 0) {
-        int count = (name[0] == 't') ? 1 : 2;
-        if (argc != 2 + count) {
-            return TCL_WrongArgs(tcl, usage);
-        }
-        for (int i = 0; i < count; i++) {
+    float amount = 0.0f;
+    if (filter == TINT || filter == REPLACE) {
+        for (int i = 0; i < needed; i++) {
             if (pntr_tcl_get_color(tcl, argv[2 + i], &colors[i]) != TCL_OK) {
                 return TCL_ERROR;
             }
         }
-        if (count == 1) {
-            pntr_image_color_tint(image, colors[0]);
+    }
+    else if (needed == 1) {
+        if (TCL_ParseFloat(tcl, argv[2], &amount) != TCL_OK) {
+            return TCL_ERROR;
         }
-        else {
-            pntr_image_color_replace(image, colors[0], colors[1]);
+        if (!(amount >= -1.0f && amount <= 1.0f)) {
+            return TCL_Error(tcl, "amount must be from -1 to 1");
         }
-        return TCL_OK;
     }
 
-    // The others take an amount, from -1 to 1.
-    bool brightness = PNTR_TCL_STRCMP(name, "brightness") == 0;
-    bool contrast = PNTR_TCL_STRCMP(name, "contrast") == 0;
-    if (!brightness && !contrast && PNTR_TCL_STRCMP(name, "fade") != 0) {
-        return TCL_Error(tcl, "unknown filter \"%s\", use grayscale, invert, tint, brightness, contrast, fade or replace", name);
-    }
-    float amount = 0.0f;
-    if (argc != 3) {
-        return TCL_WrongArgs(tcl, usage);
-    }
-    if (TCL_ParseFloat(tcl, argv[2], &amount) != TCL_OK) {
-        return TCL_ERROR;
-    }
-    if (!(amount >= -1.0f && amount <= 1.0f)) {
-        return TCL_Error(tcl, "amount must be from -1 to 1");
-    }
-    if (brightness) {
-        pntr_image_color_brightness(image, amount);
-    }
-    else if (contrast) {
-        pntr_image_color_contrast(image, amount);
-    }
-    else {
-        pntr_image_color_fade(image, amount);
+    switch (filter) {
+        case GRAYSCALE: pntr_image_color_grayscale(image); break;
+        case INVERT: pntr_image_color_invert(image); break;
+        case TINT: pntr_image_color_tint(image, colors[0]); break;
+        case BRIGHTNESS: pntr_image_color_brightness(image, amount); break;
+        case CONTRAST: pntr_image_color_contrast(image, amount); break;
+        case FADE: pntr_image_color_fade(image, amount); break;
+        default: pntr_image_color_replace(image, colors[0], colors[1]); break;
     }
     return TCL_OK;
 }
