@@ -230,7 +230,7 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "curve 0 0 1 1 2 2 3 red"), false);
         STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"curve x1 y1 cx1 cy1 cx2 cy2 x2 y2 color ?thickness?\"");
         EQUALS(pntr_tcl_eval(tcl, "curve 0 0 1 1 2 2 3 3 red 0"), false);
-        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64");
+        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64 but got \"0\"");
         test_unload(tcl);
     });
 
@@ -253,7 +253,7 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "spline red 0 0"), false);
         STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"spline color ?thickness? x1 y1 x2 y2 ...\"");
         EQUALS(pntr_tcl_eval(tcl, "spline red 65 0 0 1 1"), false);
-        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64");
+        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64 but got \"65\"");
         EQUALS(pntr_tcl_eval(tcl, "fillspline red 0 0 1 1"), false);
         STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"fillspline color x1 y1 x2 y2 x3 y3 ...\"");
         test_unload(tcl);
@@ -285,7 +285,7 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "polyline red {0 0 1 x}"), false);
         STREQUALS(pntr_tcl_error(tcl), "expected integer but got \"x\"");
         EQUALS(pntr_tcl_eval(tcl, "polyline red {65 0 0 1 1}"), false);
-        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64");
+        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64 but got \"65\"");
         EQUALS(pntr_tcl_eval(tcl, "polyline red \"{0 0\""), false);
         EQUALS(pntr_tcl_eval(tcl, "fillpolygon red {0 0 1 1 2 2 3}"), false);
         STREQUALS(pntr_tcl_error(tcl), "wrong # args: should be \"fillpolygon color x1 y1 x2 y2 x3 y3 ...\"");
@@ -480,9 +480,9 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "font missing.ttf"), false);
         STREQUALS(pntr_tcl_error(tcl), "couldn't load \"missing.ttf\"");
         EQUALS(pntr_tcl_eval(tcl, "font resources/tuffy.ttf 0"), false);
-        STREQUALS(pntr_tcl_error(tcl), "font size must be from 1 to 256");
+        STREQUALS(pntr_tcl_error(tcl), "font size must be from 1 to 256 but got \"0\"");
         EQUALS(pntr_tcl_eval(tcl, "font resources/tuffy.ttf 257"), false);
-        STREQUALS(pntr_tcl_error(tcl), "font size must be from 1 to 256");
+        STREQUALS(pntr_tcl_error(tcl), "font size must be from 1 to 256 but got \"257\"");
         EQUALS(pntr_tcl_eval(tcl, "font resources/font.png"), false);
         test_unload(tcl);
     });
@@ -674,7 +674,7 @@ MODULE(pntr_tcl, {
         EQUALS(pntr_tcl_eval(tcl, "rotate left"), false);
         STREQUALS(pntr_tcl_error(tcl), "expected floating-point number but got \"left\"");
         EQUALS(pntr_tcl_eval(tcl, "rotate 90 blurry"), false);
-        STREQUALS(pntr_tcl_error(tcl), "expected smooth but got \"blurry\"");
+        STREQUALS(pntr_tcl_error(tcl), "bad filter \"blurry\": must be smooth");
         EQUALS(pntr_tcl_eval(tcl, "rotate 1000001"), false);
         STREQUALS(pntr_tcl_error(tcl), "degrees must be from -1000000 to 1000000");
         test_unload(tcl);
@@ -760,9 +760,9 @@ MODULE(pntr_tcl, {
         STREQUALS(pntr_tcl_error(tcl), "40 3 is outside of the 32x16 image");
         EQUALS(pntr_tcl_eval(tcl, "assert pixel 2 3 white 255"), true);
         EQUALS(pntr_tcl_eval(tcl, "assert pixel 2 3 #ff0000 -1"), false);
-        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255");
+        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255 but got \"-1\"");
         EQUALS(pntr_tcl_eval(tcl, "assert pixel 2 3 #ff0000 256"), false);
-        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255");
+        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255 but got \"256\"");
         EQUALS(pntr_tcl_eval(tcl, "assert {[size] eq \"1 2\"}"), false);
         STREQUALS(pntr_tcl_error(tcl), "assertion failed: [size] eq \"1 2\"");
         EQUALS(pntr_tcl_eval(tcl, "assert {0} {should be true}"), false);
@@ -905,9 +905,9 @@ MODULE(pntr_tcl, {
         STREQUALS(pntr_tcl_error(tcl), "width and height must be positive");
         EQUALS(tcl->ignoredCount, 0);
         EQUALS(pntr_tcl_eval(tcl, "assert image pntr_tcl_test.png -1"), false);
-        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255");
+        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255 but got \"-1\"");
         EQUALS(pntr_tcl_eval(tcl, "assert image pntr_tcl_test.png 256"), false);
-        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255");
+        STREQUALS(pntr_tcl_error(tcl), "tolerance must be from 0 to 255 but got \"256\"");
         EQUALS(pntr_tcl_eval(tcl, "assert image pntr_tcl_test_missing.png"), false);
         STREQUALS(pntr_tcl_error(tcl), "couldn't load \"pntr_tcl_test_missing.png\"");
 
@@ -1242,9 +1242,9 @@ MODULE(pntr_tcl, {
     IT("limits, so drawing stays fast", {
         pntr_tcl* tcl = test_tcl();
         EQUALS(pntr_tcl_eval(tcl, "line 0 0 5 5 red 65"), false);
-        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64");
+        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64 but got \"65\"");
         EQUALS(pntr_tcl_eval(tcl, "polyline red 0 0 0 5 5"), false);
-        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64");
+        STREQUALS(pntr_tcl_error(tcl), "thickness must be from 1 to 64 but got \"0\"");
         EQUALS(pntr_tcl_eval(tcl, "ellipse 5 5 30001 5 red"), false);
         STREQUALS(pntr_tcl_error(tcl), "an ellipse's radii must be from 0 to 30000");
         EQUALS(pntr_tcl_eval(tcl, "roundrect 0 0 10 10 30001 red"), false);

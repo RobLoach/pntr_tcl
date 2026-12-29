@@ -569,7 +569,7 @@ static void _pntr_tcl_puts_error(TCL* tcl, const char* text, size_t length, void
 
 PNTR_API TCL_Result pntr_tcl_get_int(TCL* tcl, const char* text, int* value) {
     // Far beyond any image, while small enough that drawing with it can't overflow or run forever.
-    return TCL_ParseIntRange(tcl, text, -PNTR_TCL_MAX_INT, PNTR_TCL_MAX_INT, value);
+    return TCL_ParseIntRange(tcl, text, -PNTR_TCL_MAX_INT, PNTR_TCL_MAX_INT, NULL, value);
 }
 
 static int _pntr_tcl_hex(char c) {
@@ -727,11 +727,11 @@ static TCL_Result _pntr_tcl_pixel(TCL* tcl, int argc, const char* argv[], void* 
 }
 
 /**
- * Checks that a line thickness is from 1 to PNTR_TCL_MAX_THICKNESS.
+ * Checks that a line thickness that's already parsed is from 1 to PNTR_TCL_MAX_THICKNESS.
  */
 static TCL_Result _pntr_tcl_check_thickness(TCL* tcl, int thickness) {
     if (thickness < 1 || thickness > PNTR_TCL_MAX_THICKNESS) {
-        return TCL_Error(tcl, "thickness must be from 1 to %d", PNTR_TCL_MAX_THICKNESS);
+        return TCL_Error(tcl, "thickness must be from 1 to %d but got \"%d\"", PNTR_TCL_MAX_THICKNESS, thickness);
     }
     return TCL_OK;
 }
@@ -740,10 +740,7 @@ static TCL_Result _pntr_tcl_check_thickness(TCL* tcl, int thickness) {
  * Parses a line thickness, from 1 to PNTR_TCL_MAX_THICKNESS.
  */
 static TCL_Result _pntr_tcl_thickness(TCL* tcl, const char* text, int* thickness) {
-    if (pntr_tcl_get_int(tcl, text, thickness) != TCL_OK) {
-        return TCL_ERROR;
-    }
-    return _pntr_tcl_check_thickness(tcl, *thickness);
+    return TCL_ParseIntRange(tcl, text, 1, PNTR_TCL_MAX_THICKNESS, "thickness", thickness);
 }
 
 /**
@@ -1249,11 +1246,9 @@ static TCL_Result _pntr_tcl_font(TCL* tcl, int argc, const char* argv[], void* u
     if (!isDefault) {
         // The size of a TTF font, or the width and height of a TTY font's characters.
         int size[2] = {16, 16};
-        if ((tty || (ttf && argc > 2)) && _pntr_tcl_ints(tcl, argv, 2, tty ? 2 : 1, size) != TCL_OK) {
+        if ((tty && _pntr_tcl_ints(tcl, argv, 2, 2, size) != TCL_OK) ||
+            (ttf && argc > 2 && TCL_ParseIntRange(tcl, argv[2], 1, PNTR_TCL_MAX_FONT_SIZE, "font size", &size[0]) != TCL_OK)) {
             return TCL_ERROR;
-        }
-        if (ttf && (size[0] < 1 || size[0] > PNTR_TCL_MAX_FONT_SIZE)) {
-            return TCL_Error(tcl, "font size must be from 1 to %d", PNTR_TCL_MAX_FONT_SIZE);
         }
         char* path = pntr_tcl_path(state, argv[1]);
         if (path == NULL) {
@@ -1661,17 +1656,6 @@ static TCL_Result _pntr_tcl_adopt(TCL* tcl, pntr_tcl* state, pntr_image* transfo
     return TCL_OK;
 }
 
-/**
- * Parses the optional filter of `rotate` and `scale`: nearest neighbor, which keeps pixel art crisp, unless it's smooth.
- */
-static TCL_Result _pntr_tcl_filter(TCL* tcl, const char* text, pntr_filter* filter) {
-    if (PNTR_TCL_STRCMP(text, "smooth") != 0) {
-        return TCL_Error(tcl, "expected smooth but got \"%s\"", text);
-    }
-    *filter = PNTR_FILTER_BILINEAR;
-    return TCL_OK;
-}
-
 static TCL_Result _pntr_tcl_flip(TCL* tcl, int argc, const char* argv[], void* userdata) {
     if (TCL_CheckArgs(tcl, argc, 0, 1, "flip ?horizontal|vertical|both?") != TCL_OK) {
         return TCL_ERROR;
@@ -1687,14 +1671,15 @@ static TCL_Result _pntr_tcl_flip(TCL* tcl, int argc, const char* argv[], void* u
 
 static TCL_Result _pntr_tcl_rotate(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
+    static const char* const filters[] = {"smooth"};
     float degrees = 0.0f;
-    pntr_filter filter = PNTR_FILTER_NEARESTNEIGHBOR;
+    int index = 0;
     if (TCL_CheckArgs(tcl, argc, 1, 2, "rotate degrees ?smooth?") != TCL_OK || _pntr_tcl_degrees(tcl, argv[1], state->image, &degrees) != TCL_OK ||
-        (argc > 2 && _pntr_tcl_filter(tcl, argv[2], &filter) != TCL_OK)) {
+        (argc > 2 && TCL_GetIndex(tcl, argv[2], filters, 1, "filter", &index) != TCL_OK)) {
         return TCL_ERROR;
     }
     // Clockwise, like `arc`.
-    return _pntr_tcl_adopt(tcl, state, pntr_image_rotate(state->image, degrees, filter));
+    return _pntr_tcl_adopt(tcl, state, pntr_image_rotate(state->image, degrees, argc > 2 ? PNTR_FILTER_BILINEAR : PNTR_FILTER_NEARESTNEIGHBOR));
 }
 
 static TCL_Result _pntr_tcl_scale(TCL* tcl, int argc, const char* argv[], void* userdata) {
@@ -1859,11 +1844,8 @@ static TCL_Result _pntr_tcl_screenshot(TCL* tcl, int argc, const char* argv[], v
 static TCL_Result _pntr_tcl_ascii(TCL* tcl, int argc, const char* argv[], void* userdata) {
     pntr_tcl* state = (pntr_tcl*)userdata;
     int columns = 80;
-    if (TCL_CheckArgs(tcl, argc, 0, 1, "ascii ?columns?") != TCL_OK || (argc > 1 && pntr_tcl_get_int(tcl, argv[1], &columns) != TCL_OK)) {
+    if (TCL_CheckArgs(tcl, argc, 0, 1, "ascii ?columns?") != TCL_OK || (argc > 1 && TCL_ParseIntRange(tcl, argv[1], 1, 1000, "columns", &columns) != TCL_OK)) {
         return TCL_ERROR;
-    }
-    if (columns <= 0 || columns > 1000) {
-        return TCL_Error(tcl, "columns must be from 1 to 1000");
     }
 
     // Characters are about twice as tall as they are wide.
@@ -1937,13 +1919,7 @@ static TCL_Result _pntr_tcl_ignore(TCL* tcl, int argc, const char* argv[], void*
  * Parses how far each color channel may be from the expected one, from 0 to 255.
  */
 static TCL_Result _pntr_tcl_tolerance(TCL* tcl, const char* text, int* tolerance) {
-    if (pntr_tcl_get_int(tcl, text, tolerance) != TCL_OK) {
-        return TCL_ERROR;
-    }
-    if (*tolerance < 0 || *tolerance > 255) {
-        return TCL_Error(tcl, "tolerance must be from 0 to 255");
-    }
-    return TCL_OK;
+    return TCL_ParseIntRange(tcl, text, 0, 255, "tolerance", tolerance);
 }
 
 /**
